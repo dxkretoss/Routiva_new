@@ -4,16 +4,16 @@ import { Route } from 'lucide-react';
 
 export default function Footer() {
   return (
-    <footer className="bg-card border-t border-border pt-16 pb-12 text-muted-foreground text-xs">
+    <footer className="bg-card border-t border-border pt-16 text-muted-foreground text-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-12">
           {/* Col 1: Brand */}
           <div className="space-y-4">
             <Link to="/" className="inline-block">
-              <img 
-                src="/assets/images/routiva-logo-desktop.png" 
-                alt="Routiva Logo" 
-                className="h-8 w-auto object-contain" 
+              <img
+                src="/assets/images/routiva-logo-desktop.png"
+                alt="Routiva Logo"
+                className="h-8 w-auto object-contain"
               />
             </Link>
             <p className="text-muted-foreground text-xs leading-relaxed font-medium">

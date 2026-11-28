@@ -4,7 +4,8 @@ import {
   Check, 
   X, 
   MessageSquare, 
-  ShieldCheck
+  ShieldCheck,
+  Car
 } from 'lucide-react';
 import { useCommute } from '../context/CommuteContext';
 import { useAuth } from '../context/AuthContext';
@@ -80,6 +81,27 @@ export default function ConnectionCard({ connection }) {
               <span className="text-muted-foreground font-semibold">Drop Destination:</span>
               <span className="text-primary font-bold">{connection.drop_point || 'Destination'}</span>
             </div>
+            {connection.riderVehicle && (
+              <div className="pt-2 mt-2 border-t border-border flex flex-wrap items-center justify-between gap-2">
+                <span className="text-foreground font-bold flex items-center gap-1.5">
+                  <Car className="w-3.5 h-3.5 text-primary" />
+                  {connection.riderVehicle.brand} {connection.riderVehicle.model}
+                  {connection.riderVehicle.colour ? ` (${connection.riderVehicle.colour})` : ''}
+                </span>
+                <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                  {(connection.riderVehicle.registration_number || connection.riderVehicle.license_plate) && (
+                    <span className="px-2 py-0.5 rounded bg-card border border-border font-mono text-foreground">
+                      {connection.riderVehicle.registration_number || connection.riderVehicle.license_plate}
+                    </span>
+                  )}
+                  {(connection.riderVehicle.dl_verified || connection.riderVehicle.driving_license_number) && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      DL Verified
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {connection.message && (

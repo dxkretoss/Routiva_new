@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { AlertCircle, Info, CheckCircle2, X } from 'lucide-react';
-import { invokeEdgeFunction } from '../lib/edgeFunctions';
+import { AUTH_TOKEN_STORAGE_KEY, invokeEdgeFunction } from '../lib/edgeFunctions';
 
 const NotificationContext = createContext(null);
 
@@ -9,13 +9,20 @@ export function NotificationProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 
   const fetchNotifications = async () => {
+    const token = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (!token) {
+      setNotifications([]);
+      return;
+    }
     try {
       const res = await invokeEdgeFunction('get-notifications');
-      if (res.success) {
+      if (res?.success) {
         setNotifications(res.notifications || []);
       }
     } catch (e) {
-      console.error('Failed to fetch notifications', e);
+      if (!e?.unauthorized) {
+        console.error('Failed to fetch notifications', e);
+      }
     }
   };
 

@@ -35,7 +35,7 @@ import {
   Filter,
   ExternalLink
 } from 'lucide-react';
-import { invokeEdgeFunction } from '../lib/edgeFunctions';
+import { ADMIN_TOKEN_STORAGE_KEY, invokeEdgeFunction } from '../lib/edgeFunctions';
 import AdminLogin from './AdminLogin';
 import LeafletRouteMap from '../components/LeafletRouteMap';
 
@@ -126,6 +126,7 @@ export default function AdminDashboard() {
   }, [isAuthenticated]);
 
   const handleLogout = () => {
+    localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
     localStorage.removeItem('routiva_admin_auth');
     sessionStorage.removeItem('routiva_admin_auth');
     setIsAuthenticated(false);
@@ -740,16 +741,27 @@ export default function AdminDashboard() {
                   adminData.vehicles.map((v, i) => (
                     <div key={i} className="p-4 rounded-2xl bg-secondary/40 border border-border space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-foreground">{v.brand} {v.model}</span>
+                        <span className="text-xs font-bold text-foreground">
+                          {v.brand} {v.model} {v.vehicle_year ? `(${v.vehicle_year})` : ''}
+                        </span>
                         <span className="text-[10px] uppercase px-2 py-0.5 rounded bg-card font-bold border border-border text-primary">
                           {v.vehicle_type}
                         </span>
                       </div>
                       <div className="text-xs text-muted-foreground space-y-1">
-                        <div>Plate: <strong className="text-foreground">{v.registration_number || v.license_plate}</strong></div>
-                        <div>Colour: <strong className="text-foreground">{v.colour || v.color}</strong></div>
+                        <div>Plate: <strong className="text-foreground font-mono">{v.registration_number || v.license_plate}</strong></div>
+                        <div>Colour: <strong className="text-foreground">{v.colour || v.color || 'N/A'}</strong></div>
                         <div>Available Seats: <strong className="text-foreground">{v.available_seats}</strong></div>
-                        <div>Fuel Type: <strong className="text-foreground">{v.fuel_type || 'Petrol'}</strong></div>
+                        <div>Fuel Type: <strong className="text-foreground capitalize">{v.fuel_type || 'Petrol'}</strong></div>
+                        <div>Driving License: <strong className="text-foreground font-mono">{v.driving_license_number || 'Not Provided'}</strong></div>
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${v.has_valid_insurance ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`}>
+                            {v.has_valid_insurance ? 'Insurance & PUC Verified' : 'Insurance Unconfirmed'}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${v.safety_declaration ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                            {v.safety_declaration ? 'Pledge Signed' : 'Pledge Pending'}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   ))

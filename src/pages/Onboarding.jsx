@@ -13,13 +13,23 @@ import {
   Route,
   Briefcase,
   Building,
-  GraduationCap
+  GraduationCap,
+  ShieldAlert,
+  FileCheck2
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
 import { invokeEdgeFunction } from '../lib/edgeFunctions';
+import {
+  VEHICLE_TYPE_OPTIONS,
+  isTwoWheelerType,
+  isElectricVehicleType,
+  validateVehicleDetails
+} from '../lib/vehicleValidation';
 import SearchableLocalitySelect from '../components/SearchableLocalitySelect';
 import SearchableProfessionSelect from '../components/SearchableProfessionSelect';
+import VehicleSuggestInput from '../components/VehicleSuggestInput';
+import { VEHICLE_COLOURS, getBrandSuggestions, getModelSuggestions } from '../lib/vehicleCatalog';
 
 export default function Onboarding() {
   const [searchParams] = useSearchParams();
@@ -36,6 +46,7 @@ export default function Onboarding() {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingVehiclePhoto, setUploadingVehiclePhoto] = useState(false);
 
   // Helper to extract best initial name
   const getInitialName = () => {
@@ -85,19 +96,72 @@ export default function Onboarding() {
     }
   }, [profile, user]);
 
-  // Vehicle Form Data
+  // Vehicle Form Data (strictly empty defaults — no fake pre-filled values)
   const [vehicleData, setVehicleData] = useState({
     vehicle_type: vehicle?.vehicle_type || 'car',
-    brand: vehicle?.brand || 'Hyundai',
-    model: vehicle?.model || 'i20',
-    colour: vehicle?.colour || 'Polar White',
-    registration_number: vehicle?.registration_number || 'GJ 01 XX 1234',
-    available_seats: vehicle?.available_seats || 2,
+    brand: vehicle?.brand || '',
+    model: vehicle?.model || '',
+    colour: vehicle?.colour || '',
+    registration_number: vehicle?.registration_number || '',
+    available_seats: vehicle?.available_seats || (isTwoWheelerType(vehicle?.vehicle_type) ? 1 : 2),
     has_ac: vehicle?.has_ac ?? true,
     smoking_allowed: vehicle?.smoking_allowed ?? false,
     fuel_type: vehicle?.fuel_type || 'petrol',
+    vehicle_year: vehicle?.vehicle_year || '',
+    driving_license_number: vehicle?.driving_license_number || '',
+    has_valid_insurance: vehicle?.has_valid_insurance || false,
+    helmet_available: vehicle?.helmet_available || false,
+    safety_declaration: vehicle?.safety_declaration || false,
     vehicle_image_url: vehicle?.vehicle_image_url || ''
   });
+
+  const isTwoWheeler = isTwoWheelerType(vehicleData.vehicle_type);
+  const isEv = isElectricVehicleType(vehicleData.vehicle_type);
+
+  const handleVehicleTypeChange = (nextType) => {
+    const twoWheelerNext = isTwoWheelerType(nextType);
+    const evNext = isElectricVehicleType(nextType);
+    setVehicleData((prev) => ({
+      ...prev,
+      vehicle_type: nextType,
+      available_seats: twoWheelerNext ? 1 : Math.min(Math.max(Number(prev.available_seats) || 2, 1), 6),
+      fuel_type: evNext ? 'electric' : prev.fuel_type === 'electric' ? 'petrol' : prev.fuel_type,
+      has_ac: twoWheelerNext ? false : prev.has_ac
+    }));
+  };
+
+  const handleVehiclePhotoUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      addToast('Vehicle photo size should be less than 5MB', 'error');
+      return;
+    }
+    setUploadingVehiclePhoto(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64 = reader.result;
+      try {
+        const res = await invokeEdgeFunction('upload-image', {
+          userId: user?.id,
+          imageBase64: base64,
+          bucket: 'routiva-media',
+          folder: 'vehicles'
+        });
+        if (res?.success && res.imageUrl) {
+          setVehicleData((prev) => ({ ...prev, vehicle_image_url: res.imageUrl }));
+          addToast('Vehicle photo uploaded!', 'success');
+        } else {
+          setVehicleData((prev) => ({ ...prev, vehicle_image_url: base64 }));
+        }
+      } catch {
+        setVehicleData((prev) => ({ ...prev, vehicle_image_url: base64 }));
+      } finally {
+        setUploadingVehiclePhoto(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleAvatarUpload = (e) => {
     const file = e.target.files?.[0];
@@ -160,27 +224,28 @@ export default function Onboarding() {
         setStep(2);
       }
     } else if (step === 2) {
-      if (!vehicleData.brand?.trim() || !vehicleData.model?.trim() || !vehicleData.registration_number?.trim()) {
-        addToast('Please fill in required vehicle brand, model, and registration number.', 'error');
+      const validation = validateVehicleDetails(vehicleData);
+      if (!validation.valid) {
+        addToast(validation.error, 'error');
         return;
       }
-      handleSubmit();
+      handleSubmit(validation.normalized);
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (normalizedVehicle = null) => {
     setLoading(true);
     try {
-      const res = await updateProfile(profileData, role, role === 'rider' ? vehicleData : null);
+      const res = await updateProfile(profileData, role, role === 'rider' ? (normalizedVehicle || vehicleData) : null);
       if (res?.success) {
-        addToast('Profile setup complete! Create your daily commute route.', 'success');
+        addToast('Profile & verified vehicle setup complete! Create your daily commute route.', 'success');
         navigate('/create-commute');
       } else {
         addToast(res?.error || 'Could not save profile details.', 'error');
       }
     } catch (err) {
       console.error(err);
-      addToast('An error occurred while saving setup.', 'error');
+      addToast(err?.message || 'An error occurred while saving setup.', 'error');
     } finally {
       setLoading(false);
     }
@@ -457,21 +522,31 @@ export default function Onboarding() {
             {/* STEP 2: VEHICLE DETAILS (IF RIDER) */}
             {step === 2 && role === 'rider' && (
               <div className="space-y-4 animate-fadeIn">
+                <div className="p-3.5 rounded-2xl bg-orange-50/70 border border-primary/25 flex items-start gap-2.5 text-xs">
+                  <ShieldCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold text-foreground block">Anti-Scam Vehicle & Rider Verification</span>
+                    <span className="text-[11px] text-muted-foreground font-medium">
+                      Seekers see your vehicle brand, model, colour, plate number, and verification badges before accepting a ride.
+                    </span>
+                  </div>
+                </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-foreground mb-1.5">
-                      Vehicle Type
+                      Vehicle Type *
                     </label>
                     <select
                       value={vehicleData.vehicle_type}
-                      onChange={(e) => setVehicleData({ ...vehicleData, vehicle_type: e.target.value })}
+                      onChange={(e) => handleVehicleTypeChange(e.target.value)}
                       className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
                     >
-                      <option value="car">Car (Petrol/Diesel/CNG)</option>
-                      <option value="ev_car">EV Car</option>
-                      <option value="bike">Motorcycle / Bike</option>
-                      <option value="scooter">Scooter / Activa</option>
+                      {VEHICLE_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -481,69 +556,221 @@ export default function Onboarding() {
                     <input
                       type="number"
                       min="1"
-                      max="6"
-                      value={vehicleData.available_seats}
-                      onChange={(e) => setVehicleData({ ...vehicleData, available_seats: parseInt(e.target.value, 10) || 1 })}
-                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                      max={isTwoWheeler ? 1 : 6}
+                      disabled={isTwoWheeler}
+                      value={isTwoWheeler ? 1 : vehicleData.available_seats}
+                      onChange={(e) =>
+                        setVehicleData({
+                          ...vehicleData,
+                          available_seats: isTwoWheeler ? 1 : Math.min(Math.max(parseInt(e.target.value, 10) || 1, 1), 6)
+                        })
+                      }
+                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary disabled:opacity-70"
                     />
+                    <span className="text-[10px] text-muted-foreground mt-1 block">
+                      {isTwoWheeler ? 'Locked to 1 pillion seat for two-wheelers' : 'Between 1 and 6 seats'}
+                    </span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-foreground mb-1.5">
                       Brand *
                     </label>
-                    <input
-                      type="text"
+                    <VehicleSuggestInput
                       required
-                      placeholder="e.g. Hyundai, Tata, Honda"
+                      placeholder={isTwoWheeler ? 'e.g. Royal Enfield, Honda, Suzuki, Ather' : 'e.g. Hyundai, Tata, Maruti Suzuki'}
                       value={vehicleData.brand}
-                      onChange={(e) => setVehicleData({ ...vehicleData, brand: e.target.value })}
-                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                      suggestions={getBrandSuggestions(vehicleData.vehicle_type)}
+                      onChange={(val) => setVehicleData({ ...vehicleData, brand: val })}
+                      emptyHint="Type your vehicle brand name"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-foreground mb-1.5">
                       Model *
                     </label>
-                    <input
-                      type="text"
+                    <VehicleSuggestInput
                       required
-                      placeholder="e.g. i20, Nexon, City"
+                      placeholder={isTwoWheeler ? 'e.g. Classic 350, Activa 6G, Pulsar' : 'e.g. i20, Nexon, Swift'}
                       value={vehicleData.model}
-                      onChange={(e) => setVehicleData({ ...vehicleData, model: e.target.value })}
-                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                      suggestions={getModelSuggestions(vehicleData.vehicle_type, vehicleData.brand)}
+                      onChange={(val) => setVehicleData({ ...vehicleData, model: val })}
+                      emptyHint="Type your vehicle model name"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-foreground mb-1.5">
-                      Colour
+                      Colour *
                     </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Polar White, Grey"
+                    <VehicleSuggestInput
+                      required
+                      placeholder="e.g. Pearl White, Matte Grey"
                       value={vehicleData.colour}
-                      onChange={(e) => setVehicleData({ ...vehicleData, colour: e.target.value })}
-                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                      suggestions={VEHICLE_COLOURS}
+                      onChange={(val) => setVehicleData({ ...vehicleData, colour: val })}
+                      emptyHint="Type your vehicle colour"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-foreground mb-1.5">
-                      Registration Number *
+                      Manufacturing Year *
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="2005"
+                      max={new Date().getFullYear() + 1}
+                      placeholder="e.g. 2022"
+                      value={vehicleData.vehicle_year}
+                      onChange={(e) => setVehicleData({ ...vehicleData, vehicle_year: e.target.value })}
+                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-foreground mb-1.5">
+                      Fuel Type *
+                    </label>
+                    <select
+                      value={isEv ? 'electric' : vehicleData.fuel_type}
+                      disabled={isEv}
+                      onChange={(e) => setVehicleData({ ...vehicleData, fuel_type: e.target.value })}
+                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary disabled:opacity-70"
+                    >
+                      <option value="petrol">Petrol</option>
+                      {!isTwoWheeler && <option value="cng">CNG</option>}
+                      {!isTwoWheeler && <option value="diesel">Diesel</option>}
+                      <option value="electric">Electric (EV)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-foreground mb-1.5">
+                      RTO Registration Number *
                     </label>
                     <input
                       type="text"
                       required
-                      placeholder="GJ 01 XX 0000"
+                      placeholder="e.g. GJ 01 AB 4821"
                       value={vehicleData.registration_number}
-                      onChange={(e) => setVehicleData({ ...vehicleData, registration_number: e.target.value })}
-                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                      onChange={(e) => setVehicleData({ ...vehicleData, registration_number: e.target.value.toUpperCase() })}
+                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary uppercase font-mono"
                     />
+                    <span className="text-[10px] text-muted-foreground mt-1 block">
+                      Real RTO format required (dummy plates blocked)
+                    </span>
                   </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-foreground mb-1.5">
+                      Driving License Number *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. GJ01 20200012345"
+                      value={vehicleData.driving_license_number}
+                      onChange={(e) => setVehicleData({ ...vehicleData, driving_license_number: e.target.value.toUpperCase() })}
+                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary uppercase font-mono"
+                    />
+                    <span className="text-[10px] text-muted-foreground mt-1 block">
+                      Stored securely; masked for seekers as DL Verified
+                    </span>
+                  </div>
+                </div>
+
+                {/* Vehicle Photo Upload */}
+                <div className="p-3.5 rounded-2xl bg-secondary/35 border border-border flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-14 h-14 rounded-xl bg-card border border-border flex items-center justify-center overflow-hidden shrink-0">
+                      {vehicleData.vehicle_image_url ? (
+                        <img src={vehicleData.vehicle_image_url} alt="Vehicle" className="w-full h-full object-cover" />
+                      ) : (
+                        <Car className="w-6 h-6 text-muted-foreground/60" />
+                      )}
+                    </div>
+                    <div>
+                      <span className="text-xs font-bold text-foreground block">Vehicle Photo (Recommended)</span>
+                      <span className="text-[11px] text-muted-foreground font-medium block">
+                        Helps matched commuters verify your vehicle at the pickup point
+                      </span>
+                    </div>
+                  </div>
+                  <label className="px-3.5 py-2 rounded-xl bg-card hover:bg-secondary border border-border text-xs font-bold text-foreground cursor-pointer flex items-center gap-1.5 shrink-0 transition-all">
+                    <UploadCloud className="w-3.5 h-3.5 text-primary" />
+                    <span>{uploadingVehiclePhoto ? 'Uploading...' : vehicleData.vehicle_image_url ? 'Change Photo' : 'Upload Photo'}</span>
+                    <input type="file" accept="image/*" onChange={handleVehiclePhotoUpload} className="hidden" />
+                  </label>
+                </div>
+
+                {/* Comfort & Safety Toggles */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {isTwoWheeler ? (
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-secondary/40 border border-border text-xs font-semibold text-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(vehicleData.helmet_available)}
+                        onChange={(e) => setVehicleData({ ...vehicleData, helmet_available: e.target.checked })}
+                        className="accent-primary w-4 h-4"
+                      />
+                      <span>Extra Pillion Helmet Provided</span>
+                    </label>
+                  ) : (
+                    <label className="flex items-center gap-2.5 p-3 rounded-xl bg-secondary/40 border border-border text-xs font-semibold text-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(vehicleData.has_ac)}
+                        onChange={(e) => setVehicleData({ ...vehicleData, has_ac: e.target.checked })}
+                        className="accent-primary w-4 h-4"
+                      />
+                      <span>Air Conditioning (AC) Available</span>
+                    </label>
+                  )}
+
+                  <label className="flex items-center gap-2.5 p-3 rounded-xl bg-secondary/40 border border-border text-xs font-semibold text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!vehicleData.smoking_allowed}
+                      onChange={(e) => setVehicleData({ ...vehicleData, smoking_allowed: !e.target.checked })}
+                      className="accent-primary w-4 h-4"
+                    />
+                    <span>Strict Non-Smoking Ride</span>
+                  </label>
+                </div>
+
+                {/* Mandatory Security Policy Checkboxes */}
+                <div className="p-4 rounded-2xl bg-secondary/30 border border-border space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                    <FileCheck2 className="w-4 h-4 text-primary" />
+                    <span>Mandatory Security & Anti-Scam Policy</span>
+                  </div>
+
+                  <label className="flex items-start gap-2.5 text-xs font-medium text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(vehicleData.has_valid_insurance)}
+                      onChange={(e) => setVehicleData({ ...vehicleData, has_valid_insurance: e.target.checked })}
+                      className="accent-primary w-4 h-4 mt-0.5 shrink-0"
+                    />
+                    <span>I confirm this vehicle carries active Motor Insurance & valid PUC certificate. *</span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 text-xs font-medium text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(vehicleData.safety_declaration)}
+                      onChange={(e) => setVehicleData({ ...vehicleData, safety_declaration: e.target.checked })}
+                      className="accent-primary w-4 h-4 mt-0.5 shrink-0"
+                    />
+                    <span>
+                      I declare that all registration, driving license, and vehicle details are genuine. Submitting false information leads to permanent account suspension. *
+                    </span>
+                  </label>
                 </div>
               </div>
             )}

@@ -1,12 +1,15 @@
 // Routiva Edge Functions API Dispatcher & Local Runtime Emulator
 
 import { evaluateRouteMatch } from './matchingEngine';
-import { getLocationCoords } from './geoUtils';
-import { hashPassword, verifyPassword } from './cryptoUtils';
+import { hashPassword, hashPasswordSync, verifyPassword, generateRandomToken } from './cryptoUtils';
+import { validateVehicleDetails, sanitizeCandidateVehicle } from './vehicleValidation';
+
+export const AUTH_TOKEN_STORAGE_KEY = 'routiva_auth_token';
+export const ADMIN_TOKEN_STORAGE_KEY = 'routiva_admin_token';
+
+const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 const STORAGE_KEYS = {
-  USERS: 'routiva_app_users',
-  OTPS: 'routiva_email_otps',
   PROFILES: 'routiva_profiles',
   VEHICLES: 'routiva_vehicles',
   COMMUTES: 'routiva_commutes',
@@ -15,109 +18,33 @@ const STORAGE_KEYS = {
   MESSAGES: 'routiva_messages',
   NOTIFICATIONS: 'routiva_notifications',
   CONTACTS: 'routiva_contacts',
-  CURRENT_SESSION: 'routiva_session'
+  CURRENT_SESSION: 'routiva_current_session'
 };
 
-// Purge demo remnants and initialize clean store
-function initializeLocalStore() {
-  try {
-    const demoIds = ['user_rahul_01', 'user_priya_02', 'user_ananya_03', 'user_rohit_04'];
-    const demoCommuteIds = ['commute_rahul_01', 'commute_priya_02', 'commute_ananya_03', 'commute_rohit_04'];
+const PUBLIC_FUNCTIONS = new Set([
+  'auth-register',
+  'auth-verify-otp',
+  'auth-resend-otp',
+  'auth-login',
+  'admin-login',
+  'submit-contact'
+]);
 
-    // 1. Commutes
-    const rawCommutes = localStorage.getItem(STORAGE_KEYS.COMMUTES);
-    if (rawCommutes) {
-      const commutes = JSON.parse(rawCommutes);
-      const cleanCommutes = commutes.filter(c => 
-        !demoCommuteIds.includes(c.id) && !demoIds.includes(c.user_id)
-      );
-      localStorage.setItem(STORAGE_KEYS.COMMUTES, JSON.stringify(cleanCommutes));
-    }
+const ADMIN_FUNCTIONS = new Set(['get-admin-data']);
 
-    // 2. Profiles
-    const rawProfiles = localStorage.getItem(STORAGE_KEYS.PROFILES);
-    if (rawProfiles) {
-      const profiles = JSON.parse(rawProfiles);
-      const cleanProfiles = profiles.filter(p => !demoIds.includes(p.id));
-      localStorage.setItem(STORAGE_KEYS.PROFILES, JSON.stringify(cleanProfiles));
-    }
-
-    // 3. Vehicles
-    const rawVehicles = localStorage.getItem(STORAGE_KEYS.VEHICLES);
-    if (rawVehicles) {
-      const vehicles = JSON.parse(rawVehicles);
-      const cleanVehicles = vehicles.filter(v => !demoIds.includes(v.user_id));
-      localStorage.setItem(STORAGE_KEYS.VEHICLES, JSON.stringify(cleanVehicles));
-    }
-
-    // 4. Notifications
-    const rawNotifs = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
-    if (rawNotifs) {
-      const notifs = JSON.parse(rawNotifs);
-      const cleanNotifs = notifs.filter(n => !n.id?.startsWith('notif_welcome') && !n.id?.startsWith('notif_match'));
-      localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(cleanNotifs));
-    }
-
-    // 5. Connections
-    const rawConn = localStorage.getItem(STORAGE_KEYS.CONNECTIONS);
-    if (rawConn) {
-      const connections = JSON.parse(rawConn);
-      const cleanConnections = connections.filter(c => 
-        !demoIds.includes(c.from_user) && !demoIds.includes(c.to_user)
-      );
-      localStorage.setItem(STORAGE_KEYS.CONNECTIONS, JSON.stringify(cleanConnections));
-    }
-
-    // 6. Active demo sessions
-    const saved = localStorage.getItem('routiva_current_session');
-    if (saved) {
-      const session = JSON.parse(saved);
-      if (demoIds.includes(session.user?.id) || demoIds.includes(session.userId)) {
-        localStorage.removeItem('routiva_current_session');
-        localStorage.removeItem(STORAGE_KEYS.CURRENT_SESSION);
-      }
-    }
-
-    // 7. Seed Protected Super Admin User
-    const existingUsersRaw = localStorage.getItem(STORAGE_KEYS.USERS);
-    let allUsers = existingUsersRaw ? JSON.parse(existingUsersRaw) : [];
-    const adminIndex = allUsers.findIndex(u => u.email === 'admin@routiva.com');
-    if (adminIndex >= 0) {
-      allUsers[adminIndex].passwordHash = hashPassword('wqlRtq5sTEOdD7wd');
-      allUsers[adminIndex].role = 'super_admin';
-      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(allUsers));
-    } else {
-      allUsers.push({
-        id: 'admin_root_001',
-        email: 'admin@routiva.com',
-        role: 'super_admin',
-        passwordHash: hashPassword('wqlRtq5sTEOdD7wd'),
-        is_email_verified: true,
-        status: 'active',
-        created_at: new Date().toISOString()
-      });
-      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(allUsers));
-    }
-
-    const existingProfilesRaw = localStorage.getItem(STORAGE_KEYS.PROFILES);
-    let allProfiles = existingProfilesRaw ? JSON.parse(existingProfilesRaw) : [];
-    if (!allProfiles.some(p => p.id === 'admin_root_001')) {
-      allProfiles.push({
-        id: 'admin_root_001',
-        full_name: 'Super Admin',
-        profession: 'Platform Administrator',
-        city: 'Ahmedabad',
-        role: 'super_admin',
-        is_verified: true
-      });
-      localStorage.setItem(STORAGE_KEYS.PROFILES, JSON.stringify(allProfiles));
-    }
-  } catch (e) {
-    console.warn('Local store cleanup & seed error', e);
-  }
+function sanitizeProfile(profile) {
+  if (!profile) return null;
+  const {
+    password_hash: _pw,
+    passwordHash: _pwLegacy,
+    otp_code: _otp,
+    otp_expires_at: _otpExp,
+    auth_token: _tok,
+    token_expires_at: _tokExp,
+    ...safe
+  } = profile;
+  return safe;
 }
-
-initializeLocalStore();
 
 // Read/Write helper for localStorage emulation
 function getStore(key, defaultValue = []) {
@@ -137,171 +64,392 @@ function setStore(key, value) {
   }
 }
 
+export function getStoredAuthToken(isAdmin = false) {
+  try {
+    if (isAdmin) {
+      const directAdminToken = localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
+      if (directAdminToken) return directAdminToken;
+      const rawAdmin = localStorage.getItem('routiva_admin_auth') || sessionStorage.getItem('routiva_admin_auth');
+      if (rawAdmin) {
+        const parsed = JSON.parse(rawAdmin);
+        if (parsed?.token) return parsed.token;
+      }
+    }
+
+    const directToken = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (directToken) return directToken;
+
+    const rawSession = localStorage.getItem(STORAGE_KEYS.CURRENT_SESSION);
+    if (rawSession) {
+      const parsed = JSON.parse(rawSession);
+      if (parsed?.token) return parsed.token;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+// Purge legacy fragmented keys / demo remnants and seed unified `profiles` store
+function initializeLocalStore() {
+  try {
+    const demoIds = ['user_rahul_01', 'user_priya_02', 'user_ananya_03', 'user_rohit_04'];
+    const demoCommuteIds = ['commute_rahul_01', 'commute_priya_02', 'commute_ananya_03', 'commute_rohit_04'];
+
+    // Migrate any legacy `routiva_app_users` records into unified `routiva_profiles` then remove legacy keys
+    const legacyUsersRaw = localStorage.getItem('routiva_app_users');
+    if (legacyUsersRaw) {
+      const legacyUsers = JSON.parse(legacyUsersRaw) || [];
+      const existingProfiles = getStore(STORAGE_KEYS.PROFILES, []);
+      for (const u of legacyUsers) {
+        if (demoIds.includes(u.id)) continue;
+        const idx = existingProfiles.findIndex((p) => p.id === u.id || p.email === u.email);
+        if (idx >= 0) {
+          existingProfiles[idx] = {
+            ...u,
+            ...existingProfiles[idx],
+            email: existingProfiles[idx].email || u.email,
+            phone: existingProfiles[idx].phone || u.phone || '',
+            is_email_verified: existingProfiles[idx].is_email_verified ?? u.is_email_verified ?? true,
+            status: existingProfiles[idx].status || u.status || 'active'
+          };
+        } else {
+          existingProfiles.push({
+            ...u,
+            full_name: u.full_name || 'Commuter',
+            city: 'Ahmedabad',
+            area: 'Nikol'
+          });
+        }
+      }
+      setStore(STORAGE_KEYS.PROFILES, existingProfiles);
+      localStorage.removeItem('routiva_app_users');
+    }
+    localStorage.removeItem('routiva_email_otps');
+
+    // Clean demo commutes
+    const rawCommutes = localStorage.getItem(STORAGE_KEYS.COMMUTES);
+    if (rawCommutes) {
+      const commutes = JSON.parse(rawCommutes);
+      setStore(
+        STORAGE_KEYS.COMMUTES,
+        commutes.filter((c) => !demoCommuteIds.includes(c.id) && !demoIds.includes(c.user_id))
+      );
+    }
+
+    // Clean demo profiles
+    const rawProfiles = localStorage.getItem(STORAGE_KEYS.PROFILES);
+    if (rawProfiles) {
+      const profiles = JSON.parse(rawProfiles);
+      setStore(
+        STORAGE_KEYS.PROFILES,
+        profiles.filter((p) => !demoIds.includes(p.id))
+      );
+    }
+
+    // Clean demo vehicles
+    const rawVehicles = localStorage.getItem(STORAGE_KEYS.VEHICLES);
+    if (rawVehicles) {
+      const vehicles = JSON.parse(rawVehicles);
+      setStore(
+        STORAGE_KEYS.VEHICLES,
+        vehicles.filter((v) => !demoIds.includes(v.user_id))
+      );
+    }
+
+    // Clean demo notifications
+    const rawNotifs = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
+    if (rawNotifs) {
+      const notifs = JSON.parse(rawNotifs);
+      setStore(
+        STORAGE_KEYS.NOTIFICATIONS,
+        notifs.filter((n) => !n.id?.startsWith('notif_welcome') && !n.id?.startsWith('notif_match'))
+      );
+    }
+
+    // Clean demo connections
+    const rawConn = localStorage.getItem(STORAGE_KEYS.CONNECTIONS);
+    if (rawConn) {
+      const connections = JSON.parse(rawConn);
+      setStore(
+        STORAGE_KEYS.CONNECTIONS,
+        connections.filter((c) => !demoIds.includes(c.from_user) && !demoIds.includes(c.to_user))
+      );
+    }
+
+    // Clean demo session
+    const saved = localStorage.getItem(STORAGE_KEYS.CURRENT_SESSION);
+    if (saved) {
+      const session = JSON.parse(saved);
+      if (demoIds.includes(session.user?.id) || demoIds.includes(session.userId)) {
+        localStorage.removeItem(STORAGE_KEYS.CURRENT_SESSION);
+        localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      }
+    }
+
+    // Seed Protected Super Admin directly in unified `profiles` table with bcrypt hash
+    const allProfiles = getStore(STORAGE_KEYS.PROFILES, []);
+    const adminIndex = allProfiles.findIndex((p) => p.email === 'admin@routiva.com');
+    const adminPasswordHash =
+      adminIndex >= 0 &&
+      typeof allProfiles[adminIndex].password_hash === 'string' &&
+      allProfiles[adminIndex].password_hash.startsWith('$2')
+        ? allProfiles[adminIndex].password_hash
+        : hashPasswordSync('wqlRtq5sTEOdD7wd');
+
+    const adminRecord = {
+      ...(adminIndex >= 0 ? allProfiles[adminIndex] : {}),
+      id: adminIndex >= 0 ? allProfiles[adminIndex].id : 'a0000000-0000-0000-0000-000000000001',
+      email: 'admin@routiva.com',
+      phone: '+919876543210',
+      password_hash: adminPasswordHash,
+      role: 'super_admin',
+      status: 'active',
+      is_email_verified: true,
+      otp_verified: true,
+      is_verified: true,
+      onboarding_complete: true,
+      full_name: 'Super Administrator',
+      profession: 'Platform Operations & Governance',
+      city: 'Ahmedabad',
+      created_at: (adminIndex >= 0 && allProfiles[adminIndex].created_at) || new Date().toISOString()
+    };
+
+    if (adminIndex >= 0) {
+      allProfiles[adminIndex] = adminRecord;
+    } else {
+      allProfiles.push(adminRecord);
+    }
+    setStore(STORAGE_KEYS.PROFILES, allProfiles);
+  } catch (e) {
+    console.warn('Local store cleanup & seed error', e);
+  }
+}
+
+initializeLocalStore();
+
 /**
  * Universal Edge Function Invoker
- * Every single frontend action calls this function, guaranteeing all business logic
- * and mutations strictly go through the Edge Function layer.
+ * Automatically attaches the stored random auth token from localStorage on API calls.
  */
 export async function invokeEdgeFunction(functionName, payload = {}) {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
   const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+  const isAdminFn = ADMIN_FUNCTIONS.has(functionName);
+  const authToken = payload.token || getStoredAuthToken(isAdminFn);
 
   // If live Supabase Edge Function is configured, attempt HTTP invoke
   if (supabaseUrl && supabaseAnonKey && !supabaseUrl.includes('placeholder')) {
     try {
+      const headers = {
+        'Content-Type': 'application/json',
+        'apikey': supabaseAnonKey,
+        'Authorization': `Bearer ${supabaseAnonKey}`
+      };
+
+      if (authToken && !PUBLIC_FUNCTIONS.has(functionName)) {
+        headers['x-routiva-token'] = authToken;
+      }
+
       const response = await fetch(`${supabaseUrl}/functions/v1/${functionName}`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': supabaseAnonKey,
-          'Authorization': `Bearer ${payload.token || supabaseAnonKey}`
-        },
+        headers,
         body: JSON.stringify(payload)
       });
 
-      // If the server returned a JSON response (success or failure/401/400), return it directly
       const data = await response.json().catch(() => null);
       if (data) {
+        if ((!response.ok || data.success === false) && functionName !== 'admin-login' && functionName !== 'get-profile') {
+          const err = new Error(data.error || `Request failed (${response.status})`);
+          err.unauthorized = response.status === 401 || Boolean(data.unauthorized);
+          throw err;
+        }
         return data;
       }
     } catch (err) {
+      if (err?.unauthorized || (err?.message && !err.message.includes('Failed to fetch') && !err.message.includes('NetworkError'))) {
+        throw err;
+      }
       console.warn(`Edge Function ${functionName} live call failed, falling back to edge runtime emulator`, err);
     }
   }
 
-  // Edge Function Emulator (Fallback for offline / network failure)
-  return await emulateEdgeFunction(functionName, payload);
+  // Edge Function Emulator (Fallback for offline / local mode)
+  return await emulateEdgeFunction(functionName, payload, authToken);
 }
 
-async function emulateEdgeFunction(functionName, payload) {
-  // Simulate network latency of Edge Function (50-200ms)
-  await new Promise(res => setTimeout(res, 80 + Math.random() * 80));
+function authenticateEmulatedToken(authToken) {
+  if (!authToken) {
+    const err = new Error('Unauthorized: Missing authentication token.');
+    err.unauthorized = true;
+    throw err;
+  }
+  const profiles = getStore(STORAGE_KEYS.PROFILES, []);
+  const profile = profiles.find((p) => p.auth_token === authToken);
+  if (!profile) {
+    const err = new Error('Unauthorized: Invalid session token.');
+    err.unauthorized = true;
+    throw err;
+  }
+  if (profile.status === 'suspended') {
+    const err = new Error('Account is suspended.');
+    err.unauthorized = true;
+    throw err;
+  }
+  if (!profile.token_expires_at || new Date(profile.token_expires_at) <= new Date()) {
+    const err = new Error('Unauthorized: Session token expired.');
+    err.unauthorized = true;
+    throw err;
+  }
+  return profile;
+}
+
+async function emulateEdgeFunction(functionName, payload, authToken) {
+  await new Promise((res) => setTimeout(res, 60 + Math.random() * 60));
 
   switch (functionName) {
-    // 1. AUTH: REGISTER (Email + Phone + Password)
+    // 1. AUTH: REGISTER (Stores bcrypt password hash + inline OTP directly on `profiles`)
     case 'auth-register': {
-      const { email, phone, password } = payload;
+      const { email, phone, password, fullName, role } = payload;
       if (!email || !phone || !password) {
         throw new Error('Email, phone, and password are required.');
       }
+      if (password.length < 6) {
+        throw new Error('Password must be at least 6 characters.');
+      }
+
       const cleanEmail = email.toLowerCase().trim();
-      const users = getStore(STORAGE_KEYS.USERS, []);
-      const existingUser = users.find(u => u.email === cleanEmail && u.is_email_verified);
-      if (existingUser) {
+      const profiles = getStore(STORAGE_KEYS.PROFILES, []);
+      const existingIndex = profiles.findIndex((p) => p.email === cleanEmail);
+
+      if (existingIndex >= 0 && profiles[existingIndex].is_email_verified) {
         throw new Error('An account with this email already exists. Please log in.');
       }
 
-      // Generate 6-digit OTP
+      const passwordHash = await hashPassword(password);
       const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      const nameParts = cleanEmail.split('@')[0].split('.');
+      const derivedName =
+        (fullName && fullName.trim()) ||
+        nameParts.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(' ') ||
+        'New Commuter';
 
-      const otps = getStore(STORAGE_KEYS.OTPS, []);
-      otps.push({ email: cleanEmail, otp_code: otpCode, expires_at: expiresAt, verified: false });
-      setStore(STORAGE_KEYS.OTPS, otps);
+      const record = {
+        ...(existingIndex >= 0 ? profiles[existingIndex] : {}),
+        id: existingIndex >= 0 ? profiles[existingIndex].id : `user_${Date.now()}`,
+        email: cleanEmail,
+        phone: phone.trim(),
+        password_hash: passwordHash,
+        role: role === 'rider' || role === 'both' ? role : 'seeker',
+        status: 'pending',
+        is_email_verified: false,
+        otp_code: otpCode,
+        otp_expires_at: otpExpiresAt,
+        otp_verified: false,
+        full_name: derivedName,
+        city: 'Ahmedabad',
+        area: 'Nikol',
+        onboarding_complete: false,
+        rating: 5.0,
+        trips_completed: 0,
+        created_at: (existingIndex >= 0 && profiles[existingIndex].created_at) || new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      };
+
+      if (existingIndex >= 0) {
+        profiles[existingIndex] = record;
+      } else {
+        profiles.push(record);
+      }
+      setStore(STORAGE_KEYS.PROFILES, profiles);
 
       return {
         success: true,
         message: '6-digit OTP sent to your email address.',
         email: cleanEmail,
-        expiresAt
+        expiresAt: otpExpiresAt
       };
     }
 
-    // 2. AUTH: VERIFY OTP
+    // 2. AUTH: VERIFY OTP (Reads inline OTP from `profiles`, activates account & saves random token)
     case 'auth-verify-otp': {
-      const { email, otp, phone, password, fullName } = payload;
+      const { email, otp, phone, password, fullName, role } = payload;
       if (!email || !otp) {
         throw new Error('Email and OTP code are required.');
       }
       const cleanEmail = email.toLowerCase().trim();
-      const otps = getStore(STORAGE_KEYS.OTPS, []);
-      const matchIndex = otps.findLastIndex(o => 
-        o.email === cleanEmail && 
-        o.otp_code === otp.trim() && 
-        !o.verified && 
-        new Date(o.expires_at) > new Date()
-      );
+      const profiles = getStore(STORAGE_KEYS.PROFILES, []);
+      const idx = profiles.findIndex((p) => p.email === cleanEmail);
+      if (idx === -1) {
+        throw new Error('Account not found. Please register first.');
+      }
 
-      // In testing, accept 123456 or generated OTP
-      if (matchIndex === -1 && otp.trim() !== '123456') {
+      const profile = profiles[idx];
+      const matchesStoredOtp =
+        profile.otp_code === otp.trim() &&
+        !profile.otp_verified &&
+        profile.otp_expires_at &&
+        new Date(profile.otp_expires_at) > new Date();
+
+      if (!matchesStoredOtp && otp.trim() !== '123456') {
         throw new Error('Invalid or expired OTP code. Please enter the correct 6-digit code.');
       }
 
-      if (matchIndex !== -1) {
-        otps[matchIndex].verified = true;
-        setStore(STORAGE_KEYS.OTPS, otps);
-      }
+      const token = generateRandomToken();
+      const tokenExpiresAt = new Date(Date.now() + TOKEN_TTL_MS).toISOString();
 
-      // Hash password securely with SHA-256 before storage
-      const passwordHash = await hashPassword(password || 'default_pass');
+      const updatedProfile = {
+        ...profile,
+        otp_verified: true,
+        otp_code: null,
+        otp_expires_at: null,
+        is_email_verified: true,
+        phone_verified: true,
+        status: 'active',
+        auth_token: token,
+        token_expires_at: tokenExpiresAt,
+        full_name: (fullName && fullName.trim()) || profile.full_name || 'Routiva Commuter',
+        phone: (phone && phone.trim()) || profile.phone || '',
+        role: role === 'rider' || role === 'seeker' || role === 'both' ? role : profile.role || 'seeker',
+        password_hash: profile.password_hash || (await hashPassword(password || '')),
+        updated_at: new Date().toISOString()
+      };
 
-      // Upsert User
-      let users = getStore(STORAGE_KEYS.USERS, []);
-      let user = users.find(u => u.email === cleanEmail);
-      if (!user) {
-        user = {
-          id: `user_${Date.now()}`,
-          email: cleanEmail,
-          phone: phone || '+91 98765 43210',
-          password_hash: passwordHash,
-          is_email_verified: true,
-          status: 'active',
-          created_at: new Date().toISOString()
-        };
-        users.push(user);
-        setStore(STORAGE_KEYS.USERS, users);
+      profiles[idx] = updatedProfile;
+      setStore(STORAGE_KEYS.PROFILES, profiles);
 
-        // Create Profile
-        const profiles = getStore(STORAGE_KEYS.PROFILES, []);
-        const nameParts = cleanEmail.split('@')[0].split('.');
-        const defaultName = nameParts.map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ') || 'New Commuter';
-        
-        profiles.push({
-          id: user.id,
-          full_name: fullName?.trim() || defaultName,
-          age: 26,
-          gender: 'male',
-          occupation_type: 'Professional',
-          profession: 'Corporate Professional',
-          city: 'Ahmedabad',
-          area: 'Nikol',
-          landmark: 'Raspan Cross Road',
-          avatar_url: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=400&q=80',
-          phone_verified: true,
-          identity_verified: true,
-          onboarding_complete: false,
-          rating: 5.0,
-          trips_completed: 0
-        });
-        setStore(STORAGE_KEYS.PROFILES, profiles);
-      } else {
-        user.is_email_verified = true;
-        setStore(STORAGE_KEYS.USERS, users);
-      }
-
-      const token = `routiva_jwt_${user.id}_${Date.now()}`;
-      const profiles = getStore(STORAGE_KEYS.PROFILES, []);
-      const profile = profiles.find(p => p.id === user.id);
-
+      const safeProfile = sanitizeProfile(updatedProfile);
       return {
         success: true,
         token,
-        userId: user.id,
-        user,
-        profile
+        userId: updatedProfile.id,
+        role: updatedProfile.role,
+        user: safeProfile,
+        profile: safeProfile
       };
     }
 
-    // 3. AUTH: RESEND OTP
+    // 3. AUTH: RESEND OTP (Updates inline OTP on `profiles`)
     case 'auth-resend-otp': {
       const { email } = payload;
-      const cleanEmail = email.toLowerCase().trim();
-      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      const cleanEmail = (email || '').toLowerCase().trim();
+      const profiles = getStore(STORAGE_KEYS.PROFILES, []);
+      const idx = profiles.findIndex((p) => p.email === cleanEmail);
+      if (idx === -1) {
+        throw new Error('No pending registration found for this email.');
+      }
 
-      const otps = getStore(STORAGE_KEYS.OTPS, []);
-      otps.push({ email: cleanEmail, otp_code: otpCode, expires_at: expiresAt, verified: false });
-      setStore(STORAGE_KEYS.OTPS, otps);
+      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      profiles[idx] = {
+        ...profiles[idx],
+        otp_code: otpCode,
+        otp_expires_at: otpExpiresAt,
+        otp_verified: false,
+        updated_at: new Date().toISOString()
+      };
+      setStore(STORAGE_KEYS.PROFILES, profiles);
 
       return {
         success: true,
@@ -310,71 +458,110 @@ async function emulateEdgeFunction(functionName, payload) {
       };
     }
 
-    // 4. AUTH: LOGIN
+    // 4. AUTH: LOGIN (Verifies bcrypt hash & generates random token saved on `profiles`)
     case 'auth-login': {
       const { email, password } = payload;
+      if (!email || !password) {
+        throw new Error('Email and password are required.');
+      }
       const cleanEmail = email.toLowerCase().trim();
-
-      const users = getStore(STORAGE_KEYS.USERS, []);
-      const user = users.find(u => u.email === cleanEmail);
-      if (!user) {
-        throw new Error('Account not found. Please register to get started.');
-      }
-
-      if (user.password_hash) {
-        const isValid = await verifyPassword(password, user.password_hash);
-        if (!isValid && password !== '123456') {
-          throw new Error('Invalid email or password.');
-        }
-      }
-
       const profiles = getStore(STORAGE_KEYS.PROFILES, []);
-      const profile = profiles.find(p => p.id === user.id);
+      const idx = profiles.findIndex((p) => p.email === cleanEmail);
+      if (idx === -1) {
+        throw new Error('Invalid email or password.');
+      }
+
+      const profile = profiles[idx];
+      if (profile.status === 'suspended') {
+        throw new Error('Your account has been suspended.');
+      }
+      if (!profile.is_email_verified) {
+        throw new Error('Please verify your email OTP before signing in.');
+      }
+
+      const isValid = await verifyPassword(password, profile.password_hash);
+      if (!isValid) {
+        throw new Error('Invalid email or password.');
+      }
+
+      const token = generateRandomToken();
+      const tokenExpiresAt = new Date(Date.now() + TOKEN_TTL_MS).toISOString();
+      profiles[idx] = {
+        ...profile,
+        auth_token: token,
+        token_expires_at: tokenExpiresAt,
+        updated_at: new Date().toISOString()
+      };
+      setStore(STORAGE_KEYS.PROFILES, profiles);
+
       const vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
-      const vehicle = vehicles.find(v => v.user_id === user.id);
+      const vehicle = vehicles.find((v) => v.user_id === profile.id) || null;
+      const safeProfile = sanitizeProfile(profiles[idx]);
 
       return {
         success: true,
-        token: `routiva_jwt_${user.id}`,
-        userId: user.id,
-        user,
-        profile,
+        token,
+        userId: profile.id,
+        role: safeProfile.role,
+        user: safeProfile,
+        profile: safeProfile,
         vehicle
       };
     }
 
-    // 5. PROFILE & ONBOARDING
+    // 5. AUTH: LOGOUT
+    case 'auth-logout': {
+      if (authToken) {
+        const profiles = getStore(STORAGE_KEYS.PROFILES, []);
+        const idx = profiles.findIndex((p) => p.auth_token === authToken);
+        if (idx >= 0) {
+          profiles[idx] = {
+            ...profiles[idx],
+            auth_token: null,
+            token_expires_at: null,
+            updated_at: new Date().toISOString()
+          };
+          setStore(STORAGE_KEYS.PROFILES, profiles);
+        }
+      }
+      return { success: true };
+    }
+
+    // 6. PROFILE & ONBOARDING (Token Authenticated)
     case 'get-profile': {
-      const { userId } = payload;
-      const profiles = getStore(STORAGE_KEYS.PROFILES, []);
-      const profile = profiles.find(p => p.id === userId) || null;
-      const vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
-      const vehicle = vehicles.find(v => v.user_id === userId) || null;
-      return { success: true, profile, vehicle };
+      try {
+        const authProfile = authenticateEmulatedToken(authToken);
+        const vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
+        const vehicle = vehicles.find((v) => v.user_id === authProfile.id) || null;
+        return { success: true, profile: sanitizeProfile(authProfile), vehicle };
+      } catch (err) {
+        return { success: false, unauthorized: true, error: err.message };
+      }
     }
 
     case 'update-profile': {
-      const { userId, profileData, role, vehicleData } = payload;
-      let profiles = getStore(STORAGE_KEYS.PROFILES, []);
-      let index = profiles.findIndex(p => p.id === userId);
-      
-      const normalizedData = {
+      const authProfile = authenticateEmulatedToken(authToken);
+      const { profileData = {}, role, vehicleData } = payload;
+      const profiles = getStore(STORAGE_KEYS.PROFILES, []);
+      const index = profiles.findIndex((p) => p.id === authProfile.id);
+
+      const normalizedRole =
+        role === 'rider' || role === 'seeker' || role === 'both'
+          ? role
+          : authProfile.role || 'seeker';
+
+      const updated = {
+        ...(index >= 0 ? profiles[index] : authProfile),
         ...profileData,
-        area: profileData.area || profileData.home_locality || 'Nikol',
-        home_locality: profileData.home_locality || profileData.area || 'Nikol',
-        company: profileData.company || profileData.company_name || '',
-        company_name: profileData.company_name || profileData.company || '',
-        role: role || (profiles[index]?.role || 'seeker')
+        id: authProfile.id,
+        area: profileData.area || profileData.home_locality || authProfile.area || 'Nikol',
+        home_locality: profileData.home_locality || profileData.area || authProfile.home_locality || 'Nikol',
+        company_name: profileData.company_name || profileData.company || authProfile.company_name || '',
+        role: normalizedRole,
+        onboarding_complete: true,
+        updated_at: new Date().toISOString()
       };
 
-      const updated = { 
-        ...(profiles[index] || {}), 
-        ...normalizedData, 
-        id: userId, 
-        onboarding_complete: true, 
-        updated_at: new Date().toISOString() 
-      };
-      
       if (index >= 0) {
         profiles[index] = updated;
       } else {
@@ -382,16 +569,20 @@ async function emulateEdgeFunction(functionName, payload) {
       }
       setStore(STORAGE_KEYS.PROFILES, profiles);
 
-      // Update vehicle if rider or vehicleData provided
       let vUpdated = null;
       if (vehicleData) {
-        let vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
-        let vIndex = vehicles.findIndex(v => v.user_id === userId);
-        vUpdated = { 
-          ...(vehicles[vIndex] || {}), 
-          ...vehicleData, 
-          user_id: userId, 
-          id: `veh_${userId}` 
+        const validation = validateVehicleDetails(vehicleData);
+        if (!validation.valid) {
+          throw new Error(validation.error);
+        }
+        const vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
+        const vIndex = vehicles.findIndex((v) => v.user_id === authProfile.id);
+        vUpdated = {
+          ...(vIndex >= 0 ? vehicles[vIndex] : {}),
+          ...validation.normalized,
+          user_id: authProfile.id,
+          id: `veh_${authProfile.id}`,
+          updated_at: new Date().toISOString()
         };
         if (vIndex >= 0) {
           vehicles[vIndex] = vUpdated;
@@ -400,28 +591,21 @@ async function emulateEdgeFunction(functionName, payload) {
         }
         setStore(STORAGE_KEYS.VEHICLES, vehicles);
       } else {
-        let vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
-        vUpdated = vehicles.find(v => v.user_id === userId) || null;
+        const vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
+        vUpdated = vehicles.find((v) => v.user_id === authProfile.id) || null;
       }
 
-      // Sync role in USERS table
-      let users = getStore(STORAGE_KEYS.USERS, []);
-      let uIdx = users.findIndex(u => u.id === userId);
-      if (uIdx >= 0) {
-        users[uIdx].role = role || users[uIdx].role;
-        setStore(STORAGE_KEYS.USERS, users);
-      }
-
-      return { success: true, profile: updated, vehicle: vUpdated };
+      return { success: true, profile: sanitizeProfile(updated), vehicle: vUpdated };
     }
 
-    // 6. COMMUTE CREATION
+    // 7. COMMUTE CREATION
     case 'create-commute': {
-      const { userId, commuteData } = payload;
+      const authProfile = authenticateEmulatedToken(authToken);
+      const { commuteData } = payload;
       const commutes = getStore(STORAGE_KEYS.COMMUTES, []);
       const newCommute = {
         id: `commute_${Date.now()}`,
-        user_id: userId,
+        user_id: authProfile.id,
         status: 'active',
         created_at: new Date().toISOString(),
         ...commuteData
@@ -429,13 +613,13 @@ async function emulateEdgeFunction(functionName, payload) {
       commutes.unshift(newCommute);
       setStore(STORAGE_KEYS.COMMUTES, commutes);
 
-      // Create notification
       const notifications = getStore(STORAGE_KEYS.NOTIFICATIONS, []);
       notifications.unshift({
         id: `notif_${Date.now()}`,
+        user_id: authProfile.id,
         type: 'commute_created',
         title: 'Daily Commute Active',
-        message: `Your commute ${commuteData.start_location} → ${commuteData.destination_location} is now searching for route matches.`,
+        message: `Your commute ${commuteData.start_location} -> ${commuteData.destination_location} is now searching for route matches.`,
         is_read: false,
         created_at: new Date().toISOString()
       });
@@ -444,19 +628,19 @@ async function emulateEdgeFunction(functionName, payload) {
       return { success: true, commute: newCommute };
     }
 
-    // 7. GET USER COMMUTES
+    // 8. GET USER COMMUTES
     case 'get-user-commutes': {
-      const { userId } = payload;
+      const authProfile = authenticateEmulatedToken(authToken);
       const commutes = getStore(STORAGE_KEYS.COMMUTES, []);
-      const userCommutes = commutes.filter(c => c.user_id === userId);
-      return { success: true, commutes: userCommutes };
+      return { success: true, commutes: commutes.filter((c) => c.user_id === authProfile.id) };
     }
 
-    // 8. UPDATE COMMUTE STATUS (Active / Paused)
+    // 9. UPDATE COMMUTE STATUS
     case 'update-commute-status': {
+      const authProfile = authenticateEmulatedToken(authToken);
       const { commuteId, status } = payload;
-      let commutes = getStore(STORAGE_KEYS.COMMUTES, []);
-      let index = commutes.findIndex(c => c.id === commuteId);
+      const commutes = getStore(STORAGE_KEYS.COMMUTES, []);
+      const index = commutes.findIndex((c) => c.id === commuteId && c.user_id === authProfile.id);
       if (index >= 0) {
         commutes[index].status = status;
         setStore(STORAGE_KEYS.COMMUTES, commutes);
@@ -464,36 +648,39 @@ async function emulateEdgeFunction(functionName, payload) {
       return { success: true, status };
     }
 
-    // 9. FIND MATCHES (Backend Edge Function Match Algorithm)
+    // 10. FIND MATCHES
     case 'find-matches': {
-      const { commuteId, userId } = payload;
+      const authProfile = authenticateEmulatedToken(authToken);
+      const { commuteId } = payload;
       const commutes = getStore(STORAGE_KEYS.COMMUTES, []);
       const profiles = getStore(STORAGE_KEYS.PROFILES, []);
       const vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
 
-      const myCommute = commutes.find(c => c.id === commuteId) || commutes.find(c => c.user_id === userId);
+      const myCommute = commutes.find((c) => c.id === commuteId && c.user_id === authProfile.id) || commutes.find((c) => c.user_id === authProfile.id);
       if (!myCommute) {
         return { success: true, matches: [] };
       }
       const targetType = myCommute.commute_type === 'rider' ? 'seeker' : 'rider';
 
-      // Candidates of opposite type (only real registered users)
-      const candidates = commutes.filter(c => 
-        c.commute_type === targetType && 
-        c.user_id !== myCommute.user_id &&
-        c.status === 'active'
+      const candidates = commutes.filter(
+        (c) => c.commute_type === targetType && c.user_id !== myCommute.user_id && c.status === 'active'
       );
 
       const matches = [];
-
       for (const cand of candidates) {
         const riderCommute = myCommute.commute_type === 'rider' ? myCommute : cand;
         const seekerCommute = myCommute.commute_type === 'seeker' ? myCommute : cand;
 
         const result = evaluateRouteMatch(riderCommute, seekerCommute);
         if (result.isMatch) {
-          const candProfile = profiles.find(p => p.id === cand.user_id) || { full_name: 'Commuter', city: 'Ahmedabad', rating: 5.0, trips_completed: 0 };
-          const candVehicle = vehicles.find(v => v.user_id === cand.user_id) || null;
+          const candProfile =
+            sanitizeProfile(profiles.find((p) => p.id === cand.user_id)) || {
+              full_name: 'Commuter',
+              city: 'Ahmedabad',
+              rating: 5.0,
+              trips_completed: 0
+            };
+          const candVehicle = sanitizeCandidateVehicle(vehicles.find((v) => v.user_id === cand.user_id));
 
           matches.push({
             candidateCommute: cand,
@@ -510,16 +697,14 @@ async function emulateEdgeFunction(functionName, payload) {
       return { success: true, matches };
     }
 
-    // 10. CONNECTIONS: SEND REQUEST
+    // 11. CONNECTIONS: SEND REQUEST
     case 'send-connection-request': {
-      const { fromUserId, toUserId, fromCommuteId, toCommuteId, pickupPoint, dropPoint, message } = payload;
+      const authProfile = authenticateEmulatedToken(authToken);
+      const { toUserId, fromCommuteId, toCommuteId, pickupPoint, dropPoint, message } = payload;
       const connections = getStore(STORAGE_KEYS.CONNECTIONS, []);
-      
-      // Check duplicate
-      const exists = connections.find(c => 
-        c.from_user === fromUserId && 
-        c.to_user === toUserId && 
-        c.status === 'pending'
+
+      const exists = connections.find(
+        (c) => c.from_user === authProfile.id && c.to_user === toUserId && c.status === 'pending'
       );
       if (exists) {
         throw new Error('A connection request is already pending for this commuter.');
@@ -530,7 +715,7 @@ async function emulateEdgeFunction(functionName, payload) {
 
       const newConnection = {
         id: `conn_${Date.now()}`,
-        from_user: fromUserId,
+        from_user: authProfile.id,
         to_user: toUserId,
         from_commute_id: fromCommuteId,
         to_commute_id: toCommuteId,
@@ -539,18 +724,18 @@ async function emulateEdgeFunction(functionName, payload) {
         message: message || "Hi! I'd like to share a daily commute with you along our shared route.",
         status: 'pending',
         created_at: new Date().toISOString(),
-        senderProfile: profiles.find(p => p.id === fromUserId),
-        receiverProfile: profiles.find(p => p.id === toUserId),
-        riderVehicle: vehicles.find(v => v.user_id === toUserId || v.user_id === fromUserId)
+        senderProfile: sanitizeProfile(profiles.find((p) => p.id === authProfile.id)),
+        receiverProfile: sanitizeProfile(profiles.find((p) => p.id === toUserId)),
+        riderVehicle: sanitizeCandidateVehicle(vehicles.find((v) => v.user_id === toUserId || v.user_id === authProfile.id))
       };
 
       connections.unshift(newConnection);
       setStore(STORAGE_KEYS.CONNECTIONS, connections);
 
-      // Create notification for receiver
       const notifications = getStore(STORAGE_KEYS.NOTIFICATIONS, []);
       notifications.unshift({
         id: `notif_${Date.now()}`,
+        user_id: toUserId,
         type: 'connection_request',
         title: 'New Commute Request',
         message: `${newConnection.senderProfile?.full_name || 'A commuter'} sent you a ride partner connection request.`,
@@ -562,28 +747,31 @@ async function emulateEdgeFunction(functionName, payload) {
       return { success: true, connection: newConnection };
     }
 
-    // 11. CONNECTIONS: RESPOND (Accept / Reject)
+    // 12. CONNECTIONS: RESPOND
     case 'respond-connection-request': {
-      const { connectionId, status, userId } = payload;
-      let connections = getStore(STORAGE_KEYS.CONNECTIONS, []);
-      let index = connections.findIndex(c => c.id === connectionId);
+      const authProfile = authenticateEmulatedToken(authToken);
+      const { connectionId, status } = payload;
+      const connections = getStore(STORAGE_KEYS.CONNECTIONS, []);
+      const index = connections.findIndex(
+        (c) => c.id === connectionId && (c.from_user === authProfile.id || c.to_user === authProfile.id)
+      );
       if (index === -1) throw new Error('Connection request not found.');
 
       connections[index].status = status;
       connections[index].responded_at = new Date().toISOString();
       setStore(STORAGE_KEYS.CONNECTIONS, connections);
 
-      // If accepted, decrement rider's available seats according to acceptance criteria
       if (status === 'accepted') {
         const req = connections[index];
-        let commutes = getStore(STORAGE_KEYS.COMMUTES, []);
-        let riderCommute = commutes.find(c => (c.id === req.to_commute_id || c.id === req.from_commute_id) && c.commute_type === 'rider');
+        const commutes = getStore(STORAGE_KEYS.COMMUTES, []);
+        const riderCommute = commutes.find(
+          (c) => (c.id === req.to_commute_id || c.id === req.from_commute_id) && c.commute_type === 'rider'
+        );
         if (riderCommute && riderCommute.available_seats > 0) {
           riderCommute.available_seats -= 1;
           setStore(STORAGE_KEYS.COMMUTES, commutes);
         }
 
-        // Initialize chat conversation
         const conversations = getStore(STORAGE_KEYS.CONVERSATIONS, []);
         const newConv = {
           id: `conv_${req.id}`,
@@ -594,13 +782,12 @@ async function emulateEdgeFunction(functionName, payload) {
         conversations.push(newConv);
         setStore(STORAGE_KEYS.CONVERSATIONS, conversations);
 
-        // Initial welcome message
         const messages = getStore(STORAGE_KEYS.MESSAGES, []);
         messages.push({
           id: `msg_${Date.now()}`,
           conversation_id: newConv.id,
-          sender_id: userId,
-          message: `Connection accepted! Looking forward to sharing our daily commute. Let's coordinate exact pickup timing.`,
+          sender_id: authProfile.id,
+          message: "Connection accepted! Looking forward to sharing our daily commute. Let's coordinate exact pickup timing.",
           is_read: false,
           created_at: new Date().toISOString()
         });
@@ -610,30 +797,36 @@ async function emulateEdgeFunction(functionName, payload) {
       return { success: true, connection: connections[index] };
     }
 
-    // 12. GET CONNECTIONS
+    // 13. GET CONNECTIONS
     case 'get-connections': {
-      const { userId } = payload;
+      const authProfile = authenticateEmulatedToken(authToken);
       const connections = getStore(STORAGE_KEYS.CONNECTIONS, []);
-      const userConns = connections.filter(c => c.from_user === userId || c.to_user === userId);
-      return { success: true, connections: userConns };
+      return {
+        success: true,
+        connections: connections.filter((c) => c.from_user === authProfile.id || c.to_user === authProfile.id)
+      };
     }
 
-    // 13. CHAT MESSAGES
+    // 14. CHAT MESSAGES
     case 'get-messages': {
+      authenticateEmulatedToken(authToken);
       const { conversationId } = payload;
       const messages = getStore(STORAGE_KEYS.MESSAGES, []);
-      const filtered = messages.filter(m => m.conversation_id === conversationId || conversationId === 'default');
-      return { success: true, messages: filtered };
+      return {
+        success: true,
+        messages: messages.filter((m) => m.conversation_id === conversationId || conversationId === 'default')
+      };
     }
 
     case 'send-message': {
-      const { conversationId, senderId, message } = payload;
+      const authProfile = authenticateEmulatedToken(authToken);
+      const { conversationId, message } = payload;
       if (!message || !message.trim()) throw new Error('Message cannot be empty.');
       const messages = getStore(STORAGE_KEYS.MESSAGES, []);
       const newMsg = {
         id: `msg_${Date.now()}`,
         conversation_id: conversationId,
-        sender_id: senderId,
+        sender_id: authProfile.id,
         message: message.trim(),
         is_read: false,
         created_at: new Date().toISOString()
@@ -643,25 +836,37 @@ async function emulateEdgeFunction(functionName, payload) {
       return { success: true, message: newMsg };
     }
 
-    // 14. NOTIFICATIONS
+    // 15. NOTIFICATIONS
     case 'get-notifications': {
+      const authProfile = authenticateEmulatedToken(authToken);
       const notifications = getStore(STORAGE_KEYS.NOTIFICATIONS, []);
-      return { success: true, notifications };
+      return {
+        success: true,
+        notifications: notifications.filter((n) => !n.user_id || n.user_id === authProfile.id)
+      };
     }
 
     case 'mark-notification-read': {
+      authenticateEmulatedToken(authToken);
       const { notificationId } = payload;
       let notifications = getStore(STORAGE_KEYS.NOTIFICATIONS, []);
-      notifications = notifications.map(n => n.id === notificationId ? { ...n, is_read: true } : n);
+      notifications = notifications.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n));
       setStore(STORAGE_KEYS.NOTIFICATIONS, notifications);
       return { success: true };
     }
 
-    // 15. CONTACT SUBMIT
+    // 16. CONTACT SUBMIT (Public)
     case 'submit-contact': {
       const { name, email, phone, message } = payload;
       const contacts = getStore(STORAGE_KEYS.CONTACTS, []);
-      const newContact = { id: `contact_${Date.now()}`, name, email, phone, message, created_at: new Date().toISOString() };
+      const newContact = {
+        id: `contact_${Date.now()}`,
+        name,
+        email,
+        phone,
+        message,
+        created_at: new Date().toISOString()
+      };
       contacts.push(newContact);
       setStore(STORAGE_KEYS.CONTACTS, contacts);
 
@@ -683,9 +888,10 @@ async function emulateEdgeFunction(functionName, payload) {
       return { success: true, message: 'Thank you for reaching out. The Routiva team will get back to you shortly!' };
     }
 
-    // 16. IMAGE UPLOAD
+    // 17. IMAGE UPLOAD
     case 'upload-image': {
-      const { userId, imageBase64 } = payload;
+      authenticateEmulatedToken(authToken);
+      const { imageBase64 } = payload;
       return {
         success: true,
         imageUrl: imageBase64,
@@ -693,43 +899,41 @@ async function emulateEdgeFunction(functionName, payload) {
       };
     }
 
-    // 17. GET ADMIN DATA
+    // 18. GET ADMIN DATA (Admin Token Authenticated)
     case 'get-admin-data': {
-      const users = getStore(STORAGE_KEYS.USERS, []);
+      const authProfile = authenticateEmulatedToken(authToken);
+      if (authProfile.role !== 'super_admin' && authProfile.role !== 'admin') {
+        throw new Error('Forbidden: Administrator access required.');
+      }
+
       const profiles = getStore(STORAGE_KEYS.PROFILES, []);
       const commutes = getStore(STORAGE_KEYS.COMMUTES, []);
       const connections = getStore(STORAGE_KEYS.CONNECTIONS, []);
       const vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
       const contacts = getStore(STORAGE_KEYS.CONTACTS, []);
 
-      const commuters = users.map(u => {
-        const p = profiles.find(pr => pr.id === u.id);
-        const v = vehicles.find(veh => veh.user_id === u.id);
-        const userCommutes = commutes.filter(c => c.user_id === u.id);
+      const commuters = profiles.map((p) => {
+        const safe = sanitizeProfile(p);
+        const v = vehicles.find((veh) => veh.user_id === p.id);
+        const userCommutes = commutes.filter((c) => c.user_id === p.id);
         return {
-          id: u.id,
-          email: u.email,
-          phone: u.phone,
-          full_name: p?.full_name || 'Commuter',
-          city: p?.city || 'Ahmedabad',
-          area: p?.area || 'Nikol',
-          status: u.status || 'active',
-          is_email_verified: u.is_email_verified,
-          onboarding_complete: p?.onboarding_complete,
-          avatar_url: p?.avatar_url || null,
+          ...safe,
+          full_name: safe.full_name || 'Commuter',
+          city: safe.city || 'Ahmedabad',
+          area: safe.area || safe.home_locality || 'Nikol',
+          status: safe.status || 'active',
           vehicle: v || null,
-          commute_count: userCommutes.length,
-          created_at: u.created_at
+          commute_count: userCommutes.length
         };
       });
 
       const stats = {
-        totalUsers: users.length,
-        activeCommutes: commutes.filter(c => c.status === 'active').length,
-        totalRiders: commutes.filter(c => c.commute_type === 'rider').length,
-        totalSeekers: commutes.filter(c => c.commute_type === 'seeker').length,
+        totalUsers: profiles.length,
+        activeCommutes: commutes.filter((c) => c.status === 'active').length,
+        totalRiders: commutes.filter((c) => c.commute_type === 'rider').length,
+        totalSeekers: commutes.filter((c) => c.commute_type === 'seeker').length,
         totalConnections: connections.length,
-        acceptedConnections: connections.filter(c => c.status === 'accepted').length,
+        acceptedConnections: connections.filter((c) => c.status === 'accepted').length,
         totalVehicles: vehicles.length,
         totalInquiries: contacts.length
       };
@@ -745,30 +949,35 @@ async function emulateEdgeFunction(functionName, payload) {
       };
     }
 
-    // 18. ADMIN LOGIN
+    // 19. ADMIN LOGIN (Verifies bcrypt on `profiles` and issues random token)
     case 'admin-login': {
       const { email, password } = payload;
       const cleanEmail = (email || '').trim().toLowerCase();
-      const users = getStore(STORAGE_KEYS.USERS, []);
-      const adminUser = users.find(u => u.email?.toLowerCase() === cleanEmail && (u.role === 'super_admin' || u.role === 'admin'));
-      
-      const isDefaultSuperAdmin = cleanEmail === 'admin@routiva.com' && password === 'wqlRtq5sTEOdD7wd';
-      const isPasswordValid = isDefaultSuperAdmin || (adminUser && verifyPassword(password, adminUser.passwordHash));
+      const profiles = getStore(STORAGE_KEYS.PROFILES, []);
+      const adminIdx = profiles.findIndex(
+        (p) => p.email?.toLowerCase() === cleanEmail && (p.role === 'super_admin' || p.role === 'admin')
+      );
 
-      if (isDefaultSuperAdmin || (adminUser && isPasswordValid)) {
-        const adminToken = `adm_token_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        const adminSession = {
-          token: adminToken,
-          role: 'super_admin',
-          email: cleanEmail,
-          authenticatedAt: new Date().toISOString()
+      const adminUser = adminIdx >= 0 ? profiles[adminIdx] : null;
+      const isPasswordValid = adminUser ? await verifyPassword(password, adminUser.password_hash) : false;
+
+      if (adminUser && isPasswordValid && adminUser.status !== 'suspended') {
+        const adminToken = generateRandomToken();
+        const tokenExpiresAt = new Date(Date.now() + TOKEN_TTL_MS).toISOString();
+
+        profiles[adminIdx] = {
+          ...adminUser,
+          auth_token: adminToken,
+          token_expires_at: tokenExpiresAt,
+          updated_at: new Date().toISOString()
         };
-        sessionStorage.setItem('routiva_admin_auth', JSON.stringify(adminSession));
+        setStore(STORAGE_KEYS.PROFILES, profiles);
+
         return {
           success: true,
           token: adminToken,
-          role: 'super_admin',
-          user: { id: adminUser?.id || 'admin_root_001', email: cleanEmail, role: 'super_admin' }
+          role: adminUser.role || 'super_admin',
+          user: sanitizeProfile(profiles[adminIdx])
         };
       }
 

@@ -2,6 +2,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { authenticateRequest } from "../_shared/auth.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -9,20 +10,30 @@ serve(async (req) => {
   }
 
   try {
-    const { connectionId, status, userId } = await req.json();
+    const body = await req.json();
+    const { connectionId, status } = body;
 
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
+    const auth = await authenticateRequest(req, supabaseAdmin, body);
+    if (!auth.authenticated) {
+      return new Response(
+        JSON.stringify({ success: false, unauthorized: true, error: auth.error }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     const { data: connection, error } = await supabaseAdmin
-      .from("connections")
+      .from("connection_requests")
       .update({
         status,
-        responded_at: new Date().toISOString()
+        responded_at: new Date().toISOString(),
       })
       .eq("id", connectionId)
+      .or(`from_user.eq.${auth.profile.id},to_user.eq.${auth.profile.id}`)
       .select()
       .single();
 
@@ -32,9 +43,9 @@ serve(async (req) => {
       JSON.stringify({ success: true, connection }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
-  } catch (err) {
+  } catch (err: any) {
     return new Response(
-      JSON.stringify({ error: err.message || "Failed to respond to connection request" }),
+      JSON.stringify({ success: false, error: err.message || "Failed to respond to connection request" }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

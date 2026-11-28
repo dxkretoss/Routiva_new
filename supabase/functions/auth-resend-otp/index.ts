@@ -1,5 +1,5 @@
 // Supabase Edge Function: auth-resend-otp
-// Resends 6-digit email OTP for authentication via Gmail SMTP / Google
+// Updates inline OTP fields on `profiles` and resends 6-digit email OTP
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -75,12 +75,30 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    await supabaseAdmin.from("email_otps").insert({
-      email: cleanEmail,
-      otp_code: otpCode,
-      expires_at: expiresAt,
-      verified: false
-    });
+    const { data: existing, error: fetchErr } = await supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .eq("email", cleanEmail)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      return new Response(
+        JSON.stringify({ success: false, error: "No pending registration found for this email." }),
+        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const { error: updateErr } = await supabaseAdmin
+      .from("profiles")
+      .update({
+        otp_code: otpCode,
+        otp_expires_at: expiresAt,
+        otp_verified: false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", existing.id);
+
+    if (updateErr) throw updateErr;
 
     const emailResult = await sendOtpEmail(cleanEmail, otpCode);
 
@@ -90,11 +108,11 @@ serve(async (req) => {
         message: "A new 6-digit OTP code has been sent.",
         email: cleanEmail,
         emailSent: emailResult.success,
-        emailError: emailResult.success ? null : emailResult.message
+        emailError: emailResult.success ? null : emailResult.message,
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
-  } catch (err) {
+  } catch (err: any) {
     return new Response(
       JSON.stringify({ success: false, error: err.message }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }

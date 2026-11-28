@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { invokeEdgeFunction } from '../lib/edgeFunctions';
+import { AUTH_TOKEN_STORAGE_KEY, invokeEdgeFunction } from '../lib/edgeFunctions';
 
 const AuthContext = createContext(null);
 
@@ -11,37 +11,54 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Load session from storage on start
+  const clearSessionState = () => {
+    setUser(null);
+    setProfile(null);
+    setVehicle(null);
+    setRole(null);
+    setToken(null);
+    localStorage.removeItem('routiva_current_session');
+    localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+  };
+
+  // Load session & auth token from localStorage on start
   useEffect(() => {
     try {
       const saved = localStorage.getItem('routiva_current_session');
+      const storedToken = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+
       if (saved) {
         const session = JSON.parse(saved);
         const demoIds = ['user_rahul_01', 'user_priya_02', 'user_ananya_03', 'user_rohit_04'];
         if (demoIds.includes(session.user?.id) || demoIds.includes(session.userId)) {
-          localStorage.removeItem('routiva_current_session');
-          setUser(null);
-          setProfile(null);
-          setVehicle(null);
-          setRole(null);
-          setToken(null);
+          clearSessionState();
         } else {
+          const activeToken = storedToken || session.token || null;
+          if (activeToken && !storedToken) {
+            localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, activeToken);
+          }
+
           setUser(session.user);
           setProfile(session.profile);
           setVehicle(session.vehicle || null);
           setRole(session.role || session.profile?.role || 'seeker');
-          setToken(session.token);
+          setToken(activeToken);
 
-          // Fetch freshest profile and vehicle from Edge Function Store
-          if (session.user?.id) {
-            invokeEdgeFunction('get-profile', { userId: session.user.id })
+          // Authenticate & fetch freshest profile via token
+          if (activeToken) {
+            invokeEdgeFunction('get-profile', { token: activeToken })
               .then((res) => {
+                if (res?.unauthorized) {
+                  clearSessionState();
+                  return;
+                }
                 if (res?.success) {
                   if (res.profile) {
                     setProfile(res.profile);
+                    setUser(res.profile);
                     if (res.profile.role) setRole(res.profile.role);
                   }
-                  if (res.vehicle) setVehicle(res.vehicle);
+                  if (res.vehicle !== undefined) setVehicle(res.vehicle);
                 }
               })
               .catch(() => {});
@@ -59,25 +76,28 @@ export function AuthProvider({ children }) {
     setUser(sessionData.user);
     setProfile(sessionData.profile);
     setVehicle(sessionData.vehicle || null);
-    setRole(sessionData.role || 'seeker');
+    setRole(sessionData.role || sessionData.profile?.role || 'seeker');
     setToken(sessionData.token);
+    if (sessionData.token) {
+      localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, sessionData.token);
+    }
     localStorage.setItem('routiva_current_session', JSON.stringify(sessionData));
   };
 
-  // 1. Step 1 of Registration: Send Email + Phone + Password -> Get OTP
-  const registerUser = async (email, phone, password, fullName = '') => {
-    return await invokeEdgeFunction('auth-register', { email, phone, password, fullName });
+  // 1. Step 1 of Registration: Send Email + Phone + Password + Role -> Get OTP
+  const registerUser = async (email, phone, password, fullName = '', userRole = 'seeker') => {
+    return await invokeEdgeFunction('auth-register', { email, phone, password, fullName, role: userRole });
   };
 
-  // 2. Step 2 of Registration: Verify 6-digit Email OTP -> Activate session
-  const verifyOtp = async (email, otp, phone, password, fullName = '') => {
-    const res = await invokeEdgeFunction('auth-verify-otp', { email, otp, phone, password, fullName });
+  // 2. Step 2 of Registration: Verify 6-digit Email OTP -> Activate session & persist token in localStorage
+  const verifyOtp = async (email, otp, phone, password, fullName = '', userRole = 'seeker') => {
+    const res = await invokeEdgeFunction('auth-verify-otp', { email, otp, phone, password, fullName, role: userRole });
     if (res.success) {
       saveSession({
         user: res.user,
         profile: res.profile,
         vehicle: null,
-        role: 'seeker',
+        role: res.role || res.profile?.role || userRole || 'seeker',
         token: res.token
       });
     }
@@ -89,7 +109,7 @@ export function AuthProvider({ children }) {
     return await invokeEdgeFunction('auth-resend-otp', { email });
   };
 
-  // 4. Login with Email + Password
+  // 4. Login with Email + Password -> Save random token in localStorage
   const loginUser = async (email, password) => {
     const res = await invokeEdgeFunction('auth-login', { email, password });
     if (res.success) {
@@ -104,42 +124,41 @@ export function AuthProvider({ children }) {
     return res;
   };
 
-  // 5. Complete Onboarding / Update Profile & Vehicle
+  // 5. Complete Onboarding / Update Profile & Vehicle (authenticated via token)
   const updateProfile = async (profileData, newRole, vehicleData) => {
     if (!user) return;
     const res = await invokeEdgeFunction('update-profile', {
-      userId: user.id,
       profileData,
       role: newRole || role,
       vehicleData
     });
     if (res.success) {
       const updatedProfile = res.profile || profileData;
-      const updatedVehicle = res.vehicle || vehicleData || vehicle;
-      const updatedRole = newRole || role;
+      const updatedVehicle = res.vehicle !== undefined ? res.vehicle : vehicleData || vehicle;
+      const updatedRole = newRole || updatedProfile?.role || role;
       setProfile(updatedProfile);
+      setUser(updatedProfile);
       setVehicle(updatedVehicle);
-      if (newRole) setRole(updatedRole);
-      
+      if (updatedRole) setRole(updatedRole);
+
       saveSession({
-        user,
+        user: updatedProfile,
         profile: updatedProfile,
         vehicle: updatedVehicle,
         role: updatedRole,
-        token
+        token: token || localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)
       });
     }
     return res;
   };
 
-  // 7. Logout
+  // 6. Logout -> Revoke token on backend & clear localStorage
   const logoutUser = () => {
-    setUser(null);
-    setProfile(null);
-    setVehicle(null);
-    setRole(null);
-    setToken(null);
-    localStorage.removeItem('routiva_current_session');
+    const activeToken = token || localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    if (activeToken) {
+      invokeEdgeFunction('auth-logout', { token: activeToken }).catch(() => {});
+    }
+    clearSessionState();
   };
 
   return (
@@ -151,7 +170,7 @@ export function AuthProvider({ children }) {
         role,
         token,
         loading,
-        isAuthenticated: !!user,
+        isAuthenticated: !!user && !!(token || localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)),
         isOnboarded: !!profile?.onboarding_complete,
         registerUser,
         verifyOtp,

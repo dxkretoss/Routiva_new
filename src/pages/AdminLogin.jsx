@@ -14,7 +14,7 @@ import {
   CheckCircle2,
   Cpu
 } from 'lucide-react';
-import { invokeEdgeFunction } from '../lib/edgeFunctions';
+import { ADMIN_TOKEN_STORAGE_KEY, invokeEdgeFunction } from '../lib/edgeFunctions';
 
 export default function AdminLogin({ onLoginSuccess }) {
   const [email, setEmail] = useState('');
@@ -41,6 +41,7 @@ export default function AdminLogin({ onLoginSuccess }) {
           email: res.user?.email || email.trim(),
           authenticated_at: new Date().toISOString()
         };
+        localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, res.token);
         localStorage.setItem('routiva_admin_auth', JSON.stringify(sessionPayload));
         sessionStorage.setItem('routiva_admin_auth', JSON.stringify(sessionPayload));
         onLoginSuccess();

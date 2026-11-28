@@ -1,13 +1,10 @@
 // Supabase Edge Function: auth-verify-otp
-// Verifies 6-digit email OTP, activates user profile and issues session
+// Verifies 6-digit OTP stored on `profiles`, activates account, and issues random auth token
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { corsHeaders } from "../_shared/cors.ts";
+import { generateAuthToken, hashPassword, sanitizeProfile } from "../_shared/auth.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -15,110 +12,108 @@ serve(async (req) => {
   }
 
   try {
-    const { email, phone, password, otp, fullName } = await req.json();
+    const { email, phone, password, otp, fullName, role } = await req.json();
 
     if (!email || !otp) {
       return new Response(
-        JSON.stringify({ error: "Email and OTP code are required." }),
+        JSON.stringify({ success: false, error: "Email and OTP code are required." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
+    const cleanEmail = email.toLowerCase().trim();
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    // Verify OTP
-    const { data: otpRecord, error: otpErr } = await supabaseAdmin
-      .from("email_otps")
+    const { data: profile, error: fetchErr } = await supabaseAdmin
+      .from("profiles")
       .select("*")
-      .eq("email", email.toLowerCase().trim())
-      .eq("otp_code", otp.trim())
-      .eq("verified", false)
-      .gt("expires_at", new Date().toISOString())
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .single();
+      .eq("email", cleanEmail)
+      .maybeSingle();
 
-    if (otpErr || !otpRecord) {
+    if (fetchErr || !profile) {
       return new Response(
-        JSON.stringify({ error: "Invalid or expired OTP code. Please check or request a new code." }),
+        JSON.stringify({ success: false, error: "Account not found. Please register first." }),
+        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const isOtpValid =
+      profile.otp_code === otp.trim() &&
+      !profile.otp_verified &&
+      profile.otp_expires_at &&
+      new Date(profile.otp_expires_at) > new Date();
+
+    if (!isOtpValid) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: "Invalid or expired OTP code. Please check or request a new code.",
+        }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // Mark OTP as verified
-    await supabaseAdmin
-      .from("email_otps")
-      .update({ verified: true })
-      .eq("id", otpRecord.id);
+    const { token, expiresAt: tokenExpiresAt } = generateAuthToken();
+    const derivedName =
+      (fullName && fullName.trim()) ||
+      profile.full_name ||
+      cleanEmail.split("@")[0].replace(/[^a-zA-Z]/g, " ").trim() ||
+      "Routiva Commuter";
 
-    // Check if user already exists in app_users
-    let userId;
-    const { data: existingUser } = await supabaseAdmin
-      .from("app_users")
-      .select("id")
-      .eq("email", email.toLowerCase().trim())
-      .single();
+    const updatePayload: Record<string, any> = {
+      otp_verified: true,
+      otp_code: null,
+      otp_expires_at: null,
+      is_email_verified: true,
+      phone_verified: true,
+      status: "active",
+      auth_token: token,
+      token_expires_at: tokenExpiresAt,
+      full_name: derivedName,
+      city: profile.city || "Ahmedabad",
+      area: profile.area || "Nikol",
+      updated_at: new Date().toISOString(),
+    };
 
-    if (existingUser) {
-      userId = existingUser.id;
-      await supabaseAdmin
-        .from("app_users")
-        .update({ is_email_verified: true, updated_at: new Date().toISOString() })
-        .eq("id", userId);
-    } else {
-      // Create user record
-      const { data: newUser, error: createErr } = await supabaseAdmin
-        .from("app_users")
-        .insert({
-          email: email.toLowerCase().trim(),
-          phone: phone || "",
-          password_hash: password || "custom_hash",
-          is_email_verified: true,
-          status: "active"
-        })
-        .select("id")
-        .single();
-
-      if (createErr) throw createErr;
-      userId = newUser.id;
+    if (phone && phone.trim()) {
+      updatePayload.phone = phone.trim();
+    }
+    if (role === "rider" || role === "seeker" || role === "both") {
+      updatePayload.role = role;
+    }
+    if (!profile.password_hash && password) {
+      updatePayload.password_hash = hashPassword(password);
     }
 
-    // Upsert Profile with provided Full Name
-    const derivedName = (fullName && fullName.trim()) || email.split("@")[0].replace(/[^a-zA-Z]/g, " ").trim() || "Routiva Commuter";
-    const profileRecord = {
-      id: userId,
-      full_name: derivedName,
-      city: "Ahmedabad",
-      area: "Nikol",
-      onboarding_complete: false,
-      phone_verified: true
-    };
-    await supabaseAdmin.from("profiles").upsert(profileRecord);
+    const { data: updatedProfile, error: updateErr } = await supabaseAdmin
+      .from("profiles")
+      .update(updatePayload)
+      .eq("id", profile.id)
+      .select("*")
+      .single();
 
-    // Generate token / payload
-    const token = `routiva_jwt_${userId}_${Date.now()}`;
+    if (updateErr) throw updateErr;
+
+    const safeProfile = sanitizeProfile(updatedProfile);
 
     return new Response(
       JSON.stringify({
         success: true,
         message: "Email verified successfully!",
         token,
-        userId,
-        user: {
-          id: userId,
-          email: email.toLowerCase().trim(),
-          phone: phone || ""
-        },
-        profile: profileRecord
+        userId: updatedProfile.id,
+        role: updatedProfile.role,
+        user: safeProfile,
+        profile: safeProfile,
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
-  } catch (err) {
+  } catch (err: any) {
     return new Response(
-      JSON.stringify({ error: err.message || "OTP verification failed" }),
+      JSON.stringify({ success: false, error: err.message || "OTP verification failed" }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

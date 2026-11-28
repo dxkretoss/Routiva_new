@@ -75,7 +75,7 @@ export default function Register() {
 
     setLoading(true);
     try {
-      const res = await registerUser(formData.email, formData.phone, formData.password, formData.fullName);
+      const res = await registerUser(formData.email, formData.phone, formData.password, formData.fullName, formData.role);
       if (res.success) {
         setIsOtpStep(true);
         setResendTimer(60);
@@ -98,7 +98,7 @@ export default function Register() {
 
     setLoading(true);
     try {
-      const res = await verifyOtp(formData.email, otpCode, formData.phone, formData.password, formData.fullName);
+      const res = await verifyOtp(formData.email, otpCode, formData.phone, formData.password, formData.fullName, formData.role);
       if (res.success) {
         addToast('Email verified successfully! Welcome to Routiva.', 'success');
         navigate(`/onboarding?role=${formData.role}`);

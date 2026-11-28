@@ -12,6 +12,7 @@ import {
   User
 } from 'lucide-react';
 import { useCommute } from '../context/CommuteContext';
+import { getVehicleTypeLabel, isTwoWheelerType } from '../lib/vehicleValidation';
 
 export default function MatchResultCard({ match }) {
   const { sendConnectionRequest } = useCommute();
@@ -98,14 +99,62 @@ export default function MatchResultCard({ match }) {
           </div>
 
           {vehicle && (
-            <div className="pt-2 border-t border-border flex items-center justify-between text-foreground">
-              <span className="flex items-center gap-1 font-medium">
-                <Car className="w-3.5 h-3.5 text-primary" />
-                {vehicle.brand} {vehicle.model}
-              </span>
-              <span className="font-bold text-primary">
-                {candidateCommute.available_seats || vehicle.available_seats} Seats Left
-              </span>
+            <div className="pt-2.5 border-t border-border space-y-2">
+              <div className="flex items-center justify-between gap-2 text-foreground">
+                <div className="flex items-center gap-2 min-w-0">
+                  {vehicle.vehicle_image_url ? (
+                    <img
+                      src={vehicle.vehicle_image_url}
+                      alt={`${vehicle.brand} ${vehicle.model}`}
+                      className="w-8 h-8 rounded-lg object-cover border border-border shrink-0"
+                    />
+                  ) : (
+                    <Car className="w-4 h-4 text-primary shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <span className="font-bold block truncate">
+                      {vehicle.brand} {vehicle.model}
+                      {vehicle.colour ? ` • ${vehicle.colour}` : ''}
+                      {vehicle.vehicle_year ? ` (${vehicle.vehicle_year})` : ''}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground font-semibold capitalize block truncate">
+                      {getVehicleTypeLabel(vehicle.vehicle_type)} • {vehicle.fuel_type || 'Petrol'}
+                    </span>
+                  </div>
+                </div>
+                <span className="font-bold text-primary shrink-0">
+                  {candidateCommute.available_seats || vehicle.available_seats} {Number(candidateCommute.available_seats || vehicle.available_seats) === 1 ? 'Seat' : 'Seats'} Left
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                {(vehicle.registration_number || vehicle.license_plate) && (
+                  <span className="px-2 py-0.5 rounded-md bg-card border border-border font-mono text-foreground">
+                    Plate: {vehicle.registration_number || vehicle.license_plate}
+                  </span>
+                )}
+                {(vehicle.dl_verified || vehicle.driving_license_number) && (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                    <ShieldCheck className="w-3 h-3" /> DL Verified
+                  </span>
+                )}
+                {vehicle.has_valid_insurance && (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    Insured & PUC
+                  </span>
+                )}
+                {isTwoWheelerType(vehicle.vehicle_type)
+                  ? vehicle.helmet_available && (
+                      <span className="px-2 py-0.5 rounded-md bg-card border border-border text-foreground">
+                        Pillion Helmet
+                      </span>
+                    )
+                  : vehicle.has_ac && (
+                      <span className="px-2 py-0.5 rounded-md bg-card border border-border text-foreground">
+                        AC
+                      </span>
+                    )}
+              </div>
             </div>
           )}
         </div>

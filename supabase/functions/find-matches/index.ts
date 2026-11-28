@@ -1,16 +1,14 @@
 // Supabase Edge Function: find-matches
-// Executes multi-factor Route Overlap & Sequential Point Matching Algorithm
+// Authenticates request via token and executes multi-factor Route Overlap & Sequential Point Matching
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { corsHeaders } from "../_shared/cors.ts";
+import { authenticateRequest } from "../_shared/auth.ts";
+import { sanitizeCandidateVehicle } from "../_shared/vehicleValidation.ts";
 
 function calculateHaversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371; // Earth's radius in km
+  const R = 6371;
   const dLat = (lat2 - lat1) * (Math.PI / 180);
   const dLon = (lon2 - lon1) * (Math.PI / 180);
   const a =
@@ -40,12 +38,23 @@ serve(async (req) => {
   }
 
   try {
-    const { commuteId, userId } = await req.json();
+    const body = await req.json().catch(() => ({}));
+    const { commuteId } = body;
 
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
+
+    const auth = await authenticateRequest(req, supabaseAdmin, body);
+    if (!auth.authenticated) {
+      return new Response(
+        JSON.stringify({ success: false, unauthorized: true, error: auth.error }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const userId = auth.profile.id;
 
     // 1. Fetch user's commute
     let myCommute = null;
@@ -54,12 +63,12 @@ serve(async (req) => {
         .from("commutes")
         .select("*, route_points(*), preferred_route_points(*)")
         .eq("id", commuteId)
-        .single();
+        .eq("user_id", userId)
+        .maybeSingle();
       if (!commuteErr && data) myCommute = data;
     }
 
-    // Fallback by userId if commuteId not provided or not single
-    if (!myCommute && userId) {
+    if (!myCommute) {
       const { data, error: userCommuteErr } = await supabaseAdmin
         .from("commutes")
         .select("*, route_points(*), preferred_route_points(*)")
@@ -67,7 +76,7 @@ serve(async (req) => {
         .eq("status", "active")
         .order("created_at", { ascending: false })
         .limit(1)
-        .single();
+        .maybeSingle();
       if (!userCommuteErr && data) myCommute = data;
     }
 
@@ -80,7 +89,7 @@ serve(async (req) => {
 
     const targetType = myCommute.commute_type === "rider" ? "seeker" : "rider";
 
-    // 2. Fetch candidate commutes without failing on missing foreign key join
+    // 2. Fetch candidate commutes
     const { data: rawCandidates, error: candidateErr } = await supabaseAdmin
       .from("commutes")
       .select("*, route_points(*), preferred_route_points(*)")
@@ -93,14 +102,19 @@ serve(async (req) => {
     const candidates = rawCandidates || [];
     const candUserIds = Array.from(new Set(candidates.map((c: any) => c.user_id).filter(Boolean)));
 
-    // Fetch matching profiles & vehicles in batch
-    let profilesMap: Record<string, any> = {};
-    let vehiclesMap: Record<string, any> = {};
+    // Fetch public commuter profile columns (never expose password_hash, otp_code, or auth_token)
+    const profilesMap: Record<string, any> = {};
+    const vehiclesMap: Record<string, any> = {};
 
     if (candUserIds.length > 0) {
       const [profilesRes, vehiclesRes] = await Promise.all([
-        supabaseAdmin.from("profiles").select("*").in("id", candUserIds),
-        supabaseAdmin.from("vehicles").select("*").in("user_id", candUserIds)
+        supabaseAdmin
+          .from("profiles")
+          .select(
+            "id, full_name, age, gender, occupation_type, profession, company_name, city, area, home_locality, work_locality, landmark, avatar_url, phone_verified, identity_verified, is_corporate_verified, is_verified, rating, trips_completed, role"
+          )
+          .in("id", candUserIds),
+        supabaseAdmin.from("vehicles").select("*").in("user_id", candUserIds),
       ]);
 
       (profilesRes.data || []).forEach((p: any) => {
@@ -119,11 +133,10 @@ serve(async (req) => {
         full_name: "Verified Commuter",
         profession: "Corporate Professional",
         city: "Ahmedabad",
-        rating: 5.0
+        rating: 5.0,
       };
-      const candVehicle = vehiclesMap[candidate.user_id] || null;
+      const candVehicle = sanitizeCandidateVehicle(vehiclesMap[candidate.user_id]);
 
-      // Must have seats if candidate is Rider
       if (candidate.commute_type === "rider" && (candidate.available_seats || 0) < 1) {
         continue;
       }
@@ -131,31 +144,26 @@ serve(async (req) => {
         continue;
       }
 
-      // Check day overlap
       const sharedDays = (myCommute.days || []).filter((d: string) => (candidate.days || []).includes(d));
       if (sharedDays.length === 0) continue;
 
-      // Time compatibility
       const myMinutes = parseTimeToMinutes(myCommute.departure_time);
       const candMinutes = parseTimeToMinutes(candidate.departure_time);
       const timeDiff = Math.abs(myMinutes - candMinutes);
       const maxFlex = Math.max(myCommute.flexibility_minutes || 15, candidate.flexibility_minutes || 15);
       if (timeDiff > maxFlex) continue;
 
-      // Identify Rider and Seeker
       const riderCommute = myCommute.commute_type === "rider" ? myCommute : candidate;
       const seekerCommute = myCommute.commute_type === "seeker" ? myCommute : candidate;
 
-      // Construct rider full sequence
       const riderPoints = [
         { name: riderCommute.start_location, lat: Number(riderCommute.start_lat), lng: Number(riderCommute.start_lng), seq: 0 },
         ...(riderCommute.route_points || [])
           .sort((a: any, b: any) => (a.sequence_order || 0) - (b.sequence_order || 0))
           .map((p: any, idx: number) => ({ name: p.name, lat: Number(p.latitude || p.lat), lng: Number(p.longitude || p.lng), seq: idx + 1 })),
-        { name: riderCommute.destination_location, lat: Number(riderCommute.destination_lat), lng: Number(riderCommute.destination_lng), seq: 999 }
+        { name: riderCommute.destination_location, lat: Number(riderCommute.destination_lat), lng: Number(riderCommute.destination_lng), seq: 999 },
       ];
 
-      // Find best pickup point on rider route
       let bestPickupPoint = null;
       let minPickupDist = Infinity;
       for (const rp of riderPoints) {
@@ -166,17 +174,20 @@ serve(async (req) => {
         }
       }
 
-      // Check preferred pickup points
       const preferredPickups = (riderCommute.preferred_route_points || []).filter((p: any) => p.point_type === "pickup");
       for (const pref of preferredPickups) {
-        const d = calculateHaversineKm(Number(pref.latitude || pref.lat), Number(pref.longitude || pref.lng), Number(seekerCommute.start_lat), Number(seekerCommute.start_lng));
+        const d = calculateHaversineKm(
+          Number(pref.latitude || pref.lat),
+          Number(pref.longitude || pref.lng),
+          Number(seekerCommute.start_lat),
+          Number(seekerCommute.start_lng)
+        );
         if (d < minPickupDist) {
           minPickupDist = d;
           bestPickupPoint = { name: pref.name, lat: Number(pref.latitude || pref.lat), lng: Number(pref.longitude || pref.lng), seq: 50 };
         }
       }
 
-      // Find best drop point on rider route
       let bestDropPoint = null;
       let minDropDist = Infinity;
       for (const rp of riderPoints) {
@@ -187,10 +198,14 @@ serve(async (req) => {
         }
       }
 
-      // Check preferred drop points
       const preferredDrops = (riderCommute.preferred_route_points || []).filter((p: any) => p.point_type === "drop");
       for (const pref of preferredDrops) {
-        const d = calculateHaversineKm(Number(pref.latitude || pref.lat), Number(pref.longitude || pref.lng), Number(seekerCommute.destination_lat), Number(seekerCommute.destination_lng));
+        const d = calculateHaversineKm(
+          Number(pref.latitude || pref.lat),
+          Number(pref.longitude || pref.lng),
+          Number(seekerCommute.destination_lat),
+          Number(seekerCommute.destination_lng)
+        );
         if (d < minDropDist) {
           minDropDist = d;
           bestDropPoint = { name: pref.name, lat: Number(pref.latitude || pref.lat), lng: Number(pref.longitude || pref.lng), seq: 60 };
@@ -204,12 +219,10 @@ serve(async (req) => {
         continue;
       }
 
-      // Check sequence validity (Drop must come after Pickup)
       if (bestPickupPoint && bestDropPoint && bestPickupPoint.seq >= bestDropPoint.seq && bestPickupPoint.seq !== 50 && bestDropPoint.seq !== 60) {
         continue;
       }
 
-      // Compute multi-factor match score (0-100%)
       const distScore = Math.max(0, 100 - (minPickupDist + minDropDist) * 12);
       const timeScore = Math.max(0, 100 - (timeDiff / maxFlex) * 30);
       const daysScore = (sharedDays.length / (myCommute.days || []).length) * 100;
@@ -233,7 +246,7 @@ serve(async (req) => {
         time_difference_minutes: timeDiff,
         shared_days: sharedDays,
         profile: candProfile,
-        vehicle: candVehicle
+        vehicle: candVehicle,
       });
     }
 
@@ -243,7 +256,7 @@ serve(async (req) => {
       JSON.stringify({ success: true, matches }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
-  } catch (error) {
+  } catch (error: any) {
     return new Response(
       JSON.stringify({ success: false, error: error.message }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }

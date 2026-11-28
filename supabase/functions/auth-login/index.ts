@@ -1,7 +1,10 @@
 // Supabase Edge Function: auth-login
+// Verifies bcrypt password hash on `profiles`, generates random auth token, and returns session
+
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { generateAuthToken, sanitizeProfile, verifyPassword } from "../_shared/auth.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -13,56 +16,90 @@ serve(async (req) => {
 
     if (!email || !password) {
       return new Response(
-        JSON.stringify({ error: "Email and password are required." }),
+        JSON.stringify({ success: false, error: "Email and password are required." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
+    const cleanEmail = email.toLowerCase().trim();
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    // Look up user
-    const { data: user, error } = await supabaseAdmin
-      .from("app_users")
-      .select("id, email, phone, status, is_email_verified")
-      .eq("email", email.toLowerCase().trim())
-      .single();
+    const { data: profile, error } = await supabaseAdmin
+      .from("profiles")
+      .select("*")
+      .eq("email", cleanEmail)
+      .maybeSingle();
 
-    if (error || !user) {
+    if (error || !profile) {
       return new Response(
-        JSON.stringify({ error: "Invalid email or password." }),
+        JSON.stringify({ success: false, error: "Invalid email or password." }),
         { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    const { data: profile } = await supabaseAdmin
+    if (profile.status === "suspended") {
+      return new Response(
+        JSON.stringify({ success: false, error: "Your account has been suspended. Please contact support." }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (!profile.is_email_verified) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Please verify your email OTP before signing in." }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const isPasswordValid = verifyPassword(password, profile.password_hash);
+    if (!isPasswordValid) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Invalid email or password." }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Generate cryptographically random token and persist on `profiles`
+    const { token, expiresAt } = generateAuthToken();
+    const { data: updatedProfile, error: tokenErr } = await supabaseAdmin
       .from("profiles")
+      .update({
+        auth_token: token,
+        token_expires_at: expiresAt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", profile.id)
       .select("*")
-      .eq("id", user.id)
       .single();
+
+    if (tokenErr) throw tokenErr;
 
     const { data: vehicle } = await supabaseAdmin
       .from("vehicles")
       .select("*")
-      .eq("user_id", user.id)
-      .single();
+      .eq("user_id", profile.id)
+      .maybeSingle();
+
+    const safeProfile = sanitizeProfile(updatedProfile);
 
     return new Response(
       JSON.stringify({
         success: true,
-        token: `routiva_jwt_${user.id}_${Date.now()}`,
-        userId: user.id,
-        user,
-        profile: profile || null,
-        vehicle: vehicle || null
+        token,
+        userId: updatedProfile.id,
+        role: updatedProfile.role,
+        user: safeProfile,
+        profile: safeProfile,
+        vehicle: vehicle || null,
       }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
-  } catch (err) {
+  } catch (err: any) {
     return new Response(
-      JSON.stringify({ error: err.message || "Login failed" }),
+      JSON.stringify({ success: false, error: err.message || "Login failed" }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }

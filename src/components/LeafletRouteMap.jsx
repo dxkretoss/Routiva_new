@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, Circle } from 'react-leaflet';
+import React from 'react';
+import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
 import L from 'leaflet';
 import { getLocationCoords } from '../lib/geoUtils';
 
@@ -39,22 +39,21 @@ const createCustomIcon = (color, label) => {
   });
 };
 
-export default function LeafletRouteMap({ 
-  startLocation = 'Nikol', 
-  destLocation = 'Thaltej', 
-  routePoints = [], 
-  preferredPickups = [],
-  preferredDrops = [],
-  height = '360px',
-  highlightSegment = null
+export default function LeafletRouteMap({
+  startLocation = 'Nikol',
+  destLocation,
+  destinationLocation,
+  routePoints = [],
+  height = '360px'
 }) {
+  const resolvedDest = destLocation || destinationLocation || 'Thaltej';
   const startCoord = getLocationCoords(startLocation);
-  const destCoord = getLocationCoords(destLocation);
+  const destCoord = getLocationCoords(resolvedDest);
 
-  // Build sequenced coordinates list
+  // Build route polyline coordinates from Start -> Intermediate waypoints -> Destination
   const fullCoordinates = [
     [startCoord.lat, startCoord.lng],
-    ...routePoints.map(p => {
+    ...routePoints.map((p) => {
       const c = p.lat && p.lng ? { lat: Number(p.lat), lng: Number(p.lng) } : getLocationCoords(p.name);
       return [c.lat, c.lng];
     }),
@@ -88,71 +87,12 @@ export default function LeafletRouteMap({
           </Popup>
         </Marker>
 
-        {/* Intermediate Sequenced Route Points */}
-        {routePoints.map((pt, idx) => {
-          const c = pt.lat && pt.lng ? { lat: Number(pt.lat), lng: Number(pt.lng) } : getLocationCoords(pt.name);
-          return (
-            <Marker key={pt.name || idx} position={[c.lat, c.lng]} icon={createCustomIcon('#6ee7b7', idx + 1)}>
-              <Popup>
-                <div className="text-xs">
-                  <strong className="text-emerald-300 block">Stop #{idx + 1}:</strong>
-                  {pt.name}
-                </div>
-              </Popup>
-            </Marker>
-          );
-        })}
-
-        {/* Preferred Pickup Locations (Amber/Orange) */}
-        {preferredPickups.map((p, idx) => {
-          const c = p.latitude && p.longitude ? { lat: Number(p.latitude), lng: Number(p.longitude) } : getLocationCoords(p.name);
-          return (
-            <React.Fragment key={`pref_pick_${idx}`}>
-              <Marker position={[c.lat, c.lng]} icon={createCustomIcon('#f59e0b', 'P')}>
-                <Popup>
-                  <div className="text-xs">
-                    <strong className="text-amber-400 block">Preferred Pickup:</strong>
-                    {p.name}
-                  </div>
-                </Popup>
-              </Marker>
-              <Circle
-                center={[c.lat, c.lng]}
-                radius={1500}
-                pathOptions={{ color: '#f59e0b', fillColor: '#f59e0b', fillOpacity: 0.1, weight: 1, dashArray: '4, 4' }}
-              />
-            </React.Fragment>
-          );
-        })}
-
-        {/* Preferred Drop Locations (Sky Blue) */}
-        {preferredDrops.map((p, idx) => {
-          const c = p.latitude && p.longitude ? { lat: Number(p.latitude), lng: Number(p.longitude) } : getLocationCoords(p.name);
-          return (
-            <React.Fragment key={`pref_drop_${idx}`}>
-              <Marker position={[c.lat, c.lng]} icon={createCustomIcon('#38bdf8', 'D')}>
-                <Popup>
-                  <div className="text-xs">
-                    <strong className="text-sky-400 block">Preferred Drop:</strong>
-                    {p.name}
-                  </div>
-                </Popup>
-              </Marker>
-              <Circle
-                center={[c.lat, c.lng]}
-                radius={1500}
-                pathOptions={{ color: '#38bdf8', fillColor: '#38bdf8', fillOpacity: 0.1, weight: 1, dashArray: '4, 4' }}
-              />
-            </React.Fragment>
-          );
-        })}
-
         {/* Destination Marker */}
         <Marker position={[destCoord.lat, destCoord.lng]} icon={createCustomIcon('#f43f5e', 'E')}>
           <Popup>
             <div className="text-xs">
               <strong className="text-rose-400 block">Destination:</strong>
-              {destLocation}
+              {resolvedDest}
             </div>
           </Popup>
         </Marker>

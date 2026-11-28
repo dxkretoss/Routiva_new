@@ -1,19 +1,18 @@
 // Supabase Edge Function: auth-register
-// Handles registration with email, phone, password, generates 6-digit OTP, sends real email via Gmail / Google SMTP
+// Handles registration with email, phone, password (bcrypt-hashed), stores inline OTP on `profiles`, sends real email
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SMTPClient } from "https://deno.land/x/denomailer@1.6.0/mod.ts";
 import { corsHeaders } from "../_shared/cors.ts";
+import { hashPassword } from "../_shared/auth.ts";
 
 async function sendOtpEmail(email: string, otpCode: string): Promise<{ success: boolean; message?: string }> {
   const gmailUser = Deno.env.get("GMAIL_USER") || "dakshkretoss@gmail.com";
   const rawPassword = Deno.env.get("GMAIL_APP_PASSWORD") || "jkruremwwzdafmqy";
   const gmailPassword = rawPassword.replace(/\s+/g, "");
-
   const resendApiKey = Deno.env.get("RESEND_API_KEY");
 
-  // 1. Primary: Google / Gmail TLS SMTP Relay (smtp.gmail.com:465)
   if (gmailUser && gmailPassword) {
     try {
       const client = new SMTPClient({
@@ -39,7 +38,6 @@ async function sendOtpEmail(email: string, otpCode: string): Promise<{ success: 
               <h1 style="color: #ea580c; font-size: 26px; font-weight: 900; margin: 0; letter-spacing: -0.5px;">ROUTIVA</h1>
               <p style="color: #64748b; font-size: 13px; margin-top: 4px; font-weight: 600;">Ahmedabad ↔ Gandhinagar Corporate Commutes</p>
             </div>
-            
             <div style="padding: 24px; background: #fafaf9; border-radius: 16px; border: 1px solid #f5f5f4; text-align: center;">
               <p style="color: #1c1917; font-size: 14px; font-weight: 600; margin: 0 0 12px 0;">Your 6-Digit Email Verification Code</p>
               <div style="font-size: 36px; font-weight: 900; letter-spacing: 8px; color: #ea580c; background: #fff7ed; padding: 14px 28px; border-radius: 14px; display: inline-block; border: 1px solid #ffedd5; font-family: monospace;">
@@ -47,7 +45,6 @@ async function sendOtpEmail(email: string, otpCode: string): Promise<{ success: 
               </div>
               <p style="color: #78716c; font-size: 12px; margin: 16px 0 0 0;">Valid for the next 10 minutes. Do not share this code with anyone.</p>
             </div>
-            
             <div style="margin-top: 24px; text-align: center; border-top: 1px solid #f5f5f4; padding-top: 16px;">
               <p style="color: #a8a29e; font-size: 11px; margin: 0;">Sent securely via Google Mail relay to ${email}.</p>
             </div>
@@ -56,28 +53,26 @@ async function sendOtpEmail(email: string, otpCode: string): Promise<{ success: 
       });
 
       await client.close();
-      console.log(`[Routiva Auth] Email dispatched successfully to ${email} via Gmail.`);
       return { success: true, message: "Email sent successfully via Gmail" };
     } catch (err) {
       console.error("[Routiva Auth] Gmail SMTP error, trying fallback...", err);
     }
   }
 
-  // 2. Secondary Fallback: Resend API
   if (resendApiKey) {
     try {
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${resendApiKey}`
+          "Authorization": `Bearer ${resendApiKey}`,
         },
         body: JSON.stringify({
           from: "onboarding@resend.dev",
           to: [email],
           subject: `Your Routiva Verification Code: ${otpCode}`,
-          html: `<p>Your code is: <b>${otpCode}</b></p>`
-        })
+          html: `<p>Your code is: <b>${otpCode}</b></p>`,
+        }),
       });
       if (res.ok) return { success: true, message: "Email sent via Resend fallback" };
     } catch (err) {
@@ -94,11 +89,18 @@ serve(async (req) => {
   }
 
   try {
-    const { email, phone, password, fullName } = await req.json();
+    const { email, phone, password, fullName, role } = await req.json();
 
     if (!email || !phone || !password) {
       return new Response(
         JSON.stringify({ success: false, error: "Email, phone, and password are required." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (password.length < 6) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Password must be at least 6 characters." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
@@ -109,9 +111,9 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    // Check if user already exists
+    // Check if verified user already exists in unified `profiles` table
     const { data: existingUser } = await supabaseAdmin
-      .from("app_users")
+      .from("profiles")
       .select("id, is_email_verified")
       .eq("email", cleanEmail)
       .maybeSingle();
@@ -123,19 +125,39 @@ serve(async (req) => {
       );
     }
 
-    // Generate 6-digit OTP
+    // Hash password with bcrypt before saving
+    const passwordHash = hashPassword(password);
+
+    // Generate 6-digit OTP stored inline on `profiles`
     const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const derivedName =
+      (fullName && fullName.trim()) ||
+      cleanEmail.split("@")[0].replace(/[^a-zA-Z]/g, " ").trim() ||
+      "Routiva Commuter";
+    const normalizedRole = role === "rider" || role === "both" ? role : "seeker";
 
-    // Store OTP in database
-    await supabaseAdmin.from("email_otps").insert({
-      email: cleanEmail,
-      otp_code: otpCode,
-      expires_at: expiresAt,
-      verified: false
-    });
+    const { error: upsertErr } = await supabaseAdmin
+      .from("profiles")
+      .upsert(
+        {
+          email: cleanEmail,
+          phone: phone.trim(),
+          password_hash: passwordHash,
+          full_name: derivedName,
+          role: normalizedRole,
+          otp_code: otpCode,
+          otp_expires_at: expiresAt,
+          otp_verified: false,
+          is_email_verified: false,
+          status: "pending",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "email" }
+      );
 
-    // Dispatch real email via Gmail
+    if (upsertErr) throw upsertErr;
+
     const emailResult = await sendOtpEmail(cleanEmail, otpCode);
 
     return new Response(
@@ -147,11 +169,11 @@ serve(async (req) => {
         email: cleanEmail,
         expiresAt,
         emailSent: emailResult.success,
-        emailError: emailResult.success ? null : emailResult.message
+        emailError: emailResult.success ? null : emailResult.message,
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
-  } catch (err) {
+  } catch (err: any) {
     return new Response(
       JSON.stringify({ success: false, error: err.message || "Failed to process registration" }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }

@@ -1,18 +1,23 @@
 -- ==============================================================================
 -- Routiva Super Administrator Database Seeder
 -- Email:    admin@routiva.com
--- Password: wqlRtq5sTEOdD7wd
+-- Password: wqlRtq5sTEOdD7wd (bcrypt hashed via pgcrypto gen_salt('bf'))
 -- ==============================================================================
 
--- 1. Insert or Update Super Admin User in app_users
-INSERT INTO public.app_users (
+INSERT INTO public.profiles (
     id,
     email,
     phone,
-    role,
     password_hash,
-    is_email_verified,
+    role,
     status,
+    is_email_verified,
+    otp_verified,
+    full_name,
+    profession,
+    city,
+    is_verified,
+    onboarding_complete,
     created_at,
     updated_at
 )
@@ -20,47 +25,25 @@ VALUES (
     'a0000000-0000-0000-0000-000000000001',
     'admin@routiva.com',
     '+919876543210',
+    crypt('wqlRtq5sTEOdD7wd', gen_salt('bf', 10)),
     'super_admin',
-    crypt('wqlRtq5sTEOdD7wd', gen_salt('bf')),
-    true,
     'active',
+    true,
+    true,
+    'Super Administrator',
+    'Platform Operations & Governance',
+    'Ahmedabad',
+    true,
+    true,
     NOW(),
     NOW()
 )
 ON CONFLICT (email) DO UPDATE SET
     role = 'super_admin',
-    password_hash = crypt('wqlRtq5sTEOdD7wd', gen_salt('bf')),
+    password_hash = crypt('wqlRtq5sTEOdD7wd', gen_salt('bf', 10)),
     is_email_verified = true,
-    status = 'active',
-    updated_at = NOW();
-
--- 2. Insert or Update Admin Profile in profiles
-INSERT INTO public.profiles (
-    id,
-    full_name,
-    email,
-    phone,
-    profession,
-    city,
-    role,
-    is_verified,
-    created_at,
-    updated_at
-)
-VALUES (
-    'a0000000-0000-0000-0000-000000000001',
-    'Super Administrator',
-    'admin@routiva.com',
-    '+919876543210',
-    'Platform Operations & Governance',
-    'Ahmedabad',
-    'super_admin',
-    true,
-    NOW(),
-    NOW()
-)
-ON CONFLICT (id) DO UPDATE SET
-    full_name = 'Super Administrator',
-    role = 'super_admin',
+    otp_verified = true,
     is_verified = true,
+    status = 'active',
+    full_name = 'Super Administrator',
     updated_at = NOW();

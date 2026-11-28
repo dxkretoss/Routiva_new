@@ -1,21 +1,39 @@
-// Secure Password Hashing Utility using Web Crypto SHA-256
+// Secure Password Hashing (bcrypt) and Random Token Utilities
+import bcrypt from 'bcryptjs';
 
-export async function hashPassword(password) {
+/**
+ * Synchronously hash a plaintext password with bcrypt (cost 10).
+ */
+export function hashPasswordSync(password) {
   if (!password) return '';
-  const encoder = new TextEncoder();
-  const data = encoder.encode(password + '_routiva_salt_2026');
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-  return `sha256$${hashHex}`;
+  const salt = bcrypt.genSaltSync(10);
+  return bcrypt.hashSync(password, salt);
 }
 
+/**
+ * Hash a plaintext password with bcrypt (cost 10).
+ */
+export async function hashPassword(password) {
+  return hashPasswordSync(password);
+}
+
+/**
+ * Verify a plaintext password against a stored bcrypt hash.
+ */
 export async function verifyPassword(password, storedHash) {
   if (!password || !storedHash) return false;
-  // If stored in plain (legacy migration), compare directly or hash
-  if (!storedHash.startsWith('sha256$')) {
-    return password === storedHash;
+  if (storedHash.startsWith('$2a$') || storedHash.startsWith('$2b$') || storedHash.startsWith('$2y$')) {
+    return bcrypt.compareSync(password, storedHash);
   }
-  const hashedInput = await hashPassword(password);
-  return hashedInput === storedHash;
+  return false;
+}
+
+/**
+ * Generate a cryptographically random opaque bearer token.
+ */
+export function generateRandomToken() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `rtv_${hex}`;
 }
