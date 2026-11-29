@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { 
-  MapPin, 
-  Clock, 
-  Navigation, 
-  Plus, 
-  Trash2, 
-  ArrowRight, 
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  MapPin,
+  Clock,
+  Navigation,
+  Plus,
+  Trash2,
+  ArrowRight,
   Sparkles,
   Car,
   Fuel,
@@ -15,7 +15,14 @@ import {
   Calendar,
   ShieldCheck,
   Check,
-  Info
+  Info,
+  User,
+  X,
+  LocateFixed,
+  Flag,
+  Maximize2,
+  ArrowLeft,
+  ExternalLink
 } from 'lucide-react';
 import DashboardLayout from '../components/DashboardLayout';
 import LeafletRouteMap from '../components/LeafletRouteMap';
@@ -26,41 +33,49 @@ import { useCommute } from '../context/CommuteContext';
 import { useAuth } from '../context/AuthContext';
 import { useNotifications } from '../context/NotificationContext';
 import { AHMEDABAD_LOCATIONS, getLocationCoords } from '../lib/geoUtils';
+import { getVehicleTypeLabel, isTwoWheelerType } from '../lib/vehicleValidation';
 
 const DAYS_OF_WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+const formatToTimePicker = (timeStr, fallback) => {
+  if (!timeStr) return fallback;
+  const trimmed = String(timeStr).trim();
+  if (/am|pm/i.test(trimmed)) return trimmed;
+  const [hStr, mStr] = trimmed.split(':');
+  const hour24 = parseInt(hStr, 10);
+  if (Number.isNaN(hour24)) return fallback;
+  const period = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 || 12;
+  const min = String(parseInt(mStr || '0', 10) || 0).padStart(2, '0');
+  return `${hour12}:${min} ${period}`;
+};
+
 export default function CreateCommute() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const editId = searchParams.get('edit');
   const { role, vehicle } = useAuth();
-  const { createCommute } = useCommute();
+  const { commutes, createCommute, updateCommute } = useCommute();
   const { addToast } = useNotifications();
 
-  const [step, setStep] = useState(1);
-  const commuteType = role === 'seeker' ? 'seeker' : 'rider';
-  const [loading, setLoading] = useState(false);
+  const editingCommute = editId ? (commutes || []).find((c) => c.id === editId) : null;
+  const isEditMode = Boolean(editId);
+  const [initializedEditId, setInitializedEditId] = useState(null);
 
-  // Commute Form Data
+  const [step, setStep] = useState(1);
+  const commuteType = editingCommute?.commute_type || (role === 'seeker' ? 'seeker' : 'rider');
+  const [loading, setLoading] = useState(false);
+  const [routeSummary, setRouteSummary] = useState(null);
+  const [showFullMapModal, setShowFullMapModal] = useState(false);
+
+  // Commute Form Data (start clean without pre-filled intermediate stops)
   const [startLocation, setStartLocation] = useState('Nikol');
   const [destinationLocation, setDestinationLocation] = useState('Thaltej');
-  const [routePoints, setRoutePoints] = useState([
-    { name: 'Naroda', sequence_order: 1 },
-    { name: 'Memco', sequence_order: 2 },
-    { name: 'Shahibaug', sequence_order: 3 },
-    { name: 'Income Tax', sequence_order: 4 },
-    { name: 'Vijay Cross Road', sequence_order: 5 },
-    { name: 'Gurukul', sequence_order: 6 }
-  ]);
-  const [newPointName, setNewPointName] = useState('');
+  const [routePoints, setRoutePoints] = useState([]);
 
   // Preferred Points
-  const [preferredPickups, setPreferredPickups] = useState([
-    { name: 'Near Naroda Bridge', point_type: 'pickup', sequence_order: 1 },
-    { name: 'Airport Road Circle', point_type: 'pickup', sequence_order: 2 }
-  ]);
-  const [preferredDrops, setPreferredDrops] = useState([
-    { name: 'Vijay Cross Road Bus Stand', point_type: 'drop', sequence_order: 1 },
-    { name: 'Gujarat University Gate', point_type: 'drop', sequence_order: 2 }
-  ]);
+  const [preferredPickups, setPreferredPickups] = useState([]);
+  const [preferredDrops, setPreferredDrops] = useState([]);
 
   // Schedule & Timing
   const [days, setDays] = useState(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
@@ -74,7 +89,84 @@ export default function CreateCommute() {
   const [maxDropKm, setMaxDropKm] = useState(2.5);
   const [contributionType, setContributionType] = useState('petrol_split');
   const [contributionAmount, setContributionAmount] = useState(55);
-  const [availableSeats, setAvailableSeats] = useState(vehicle?.available_seats || 2);
+
+  const isTwoWheelerVehicle = isTwoWheelerType(vehicle?.vehicle_type);
+  const maxVehicleSeats = isTwoWheelerVehicle
+    ? 1
+    : Math.min(Math.max(Number(vehicle?.available_seats) || 4, 1), 6);
+
+  const [availableSeats, setAvailableSeats] = useState(
+    isTwoWheelerVehicle ? 1 : Math.min(Math.max(Number(vehicle?.available_seats) || 2, 1), maxVehicleSeats)
+  );
+
+  useEffect(() => {
+    if (isTwoWheelerVehicle) {
+      setAvailableSeats(1);
+    } else if (vehicle?.available_seats && !isEditMode) {
+      setAvailableSeats((prev) => Math.min(Math.max(Number(prev) || Number(vehicle.available_seats), 1), maxVehicleSeats));
+    }
+  }, [vehicle, isTwoWheelerVehicle, maxVehicleSeats, isEditMode]);
+
+  useEffect(() => {
+    if (!editId) {
+      setInitializedEditId(null);
+      return;
+    }
+    if (initializedEditId === editId || !editingCommute) return;
+
+    setStartLocation(editingCommute.start_location || 'Nikol');
+    setDestinationLocation(editingCommute.destination_location || 'Thaltej');
+
+    const normalizedStops = (editingCommute.route_points || [])
+      .slice()
+      .sort((a, b) => (a.sequence_order ?? 0) - (b.sequence_order ?? 0))
+      .map((p) => ({
+        name: p.name,
+        lat: Number(p.lat ?? p.latitude),
+        lng: Number(p.lng ?? p.longitude),
+        sequence_order: p.sequence_order
+      }));
+    setRoutePoints(normalizedStops);
+
+    const preferred = editingCommute.preferred_route_points || [];
+    setPreferredPickups(
+      preferred
+        .filter((p) => p.point_type === 'pickup')
+        .map((p) => ({
+          name: p.name,
+          point_type: 'pickup',
+          lat: Number(p.lat ?? p.latitude),
+          lng: Number(p.lng ?? p.longitude)
+        }))
+    );
+    setPreferredDrops(
+      preferred
+        .filter((p) => p.point_type === 'drop')
+        .map((p) => ({
+          name: p.name,
+          point_type: 'drop',
+          lat: Number(p.lat ?? p.latitude),
+          lng: Number(p.lng ?? p.longitude)
+        }))
+    );
+
+    if (Array.isArray(editingCommute.days_of_week) && editingCommute.days_of_week.length > 0) {
+      setDays(editingCommute.days_of_week);
+    }
+    setDepartureTime(formatToTimePicker(editingCommute.departure_time, '8:30 AM'));
+    setFlexibilityMinutes(Number(editingCommute.flexibility_minutes) || 15);
+    setReturnTime(formatToTimePicker(editingCommute.return_time, '6:30 PM'));
+    setGenderPreference(editingCommute.gender_preference || 'any');
+    setMaxPickupKm(Number(editingCommute.max_pickup_km) || 2.5);
+    setMaxDropKm(Number(editingCommute.max_drop_km) || 2.5);
+    setContributionType(editingCommute.contribution_type || 'petrol_split');
+    setContributionAmount(Number(editingCommute.contribution_amount ?? 0));
+    setAvailableSeats(
+      isTwoWheelerVehicle ? 1 : Math.min(Math.max(Number(editingCommute.available_seats) || 1, 1), maxVehicleSeats)
+    );
+
+    setInitializedEditId(editId);
+  }, [editId, editingCommute, initializedEditId, isTwoWheelerVehicle, maxVehicleSeats]);
 
   const toggleDay = (d) => {
     if (days.includes(d)) {
@@ -89,9 +181,31 @@ export default function CreateCommute() {
   };
 
   const handleSubmitCommute = async () => {
+    const seatsNum = Number(availableSeats);
+    if (commuteType === 'rider') {
+      if (!Number.isInteger(seatsNum) || seatsNum < 1 || seatsNum > maxVehicleSeats) {
+        addToast(
+          isTwoWheelerVehicle
+            ? 'Two-wheelers (Bike / Scooter) can only offer 1 pillion seat.'
+            : `Available seats must be between 1 and ${maxVehicleSeats} for your vehicle.`,
+          'error'
+        );
+        return;
+      }
+
+      if (contributionType !== 'free') {
+        const amt = Number(contributionAmount);
+        if (!Number.isFinite(amt) || amt < 1 || amt > 2000) {
+          addToast('Please enter a valid daily amount between ₹1 and ₹2,000.', 'error');
+          return;
+        }
+      }
+    }
+
     setLoading(true);
     const startCoord = getLocationCoords(startLocation);
     const destCoord = getLocationCoords(destinationLocation);
+    const finalContributionAmount = contributionType === 'free' ? 0 : Math.round(Number(contributionAmount) || 0);
 
     const payload = {
       commute_type: commuteType,
@@ -109,18 +223,46 @@ export default function CreateCommute() {
       max_pickup_km: maxPickupKm,
       max_drop_km: maxDropKm,
       contribution_type: contributionType,
-      contribution_amount: contributionAmount,
-      available_seats: commuteType === 'rider' ? availableSeats : 1,
-      route_points: commuteType === 'rider' ? routePoints : [],
-      preferred_route_points: [...preferredPickups, ...preferredDrops]
+      contribution_amount: finalContributionAmount,
+      available_seats: commuteType === 'rider' ? (isTwoWheelerVehicle ? 1 : seatsNum) : 1,
+      route_points:
+        commuteType === 'rider'
+          ? routePoints.map((pt, idx) => {
+              const coord = pt.lat && pt.lng ? { lat: pt.lat, lng: pt.lng } : getLocationCoords(pt.name);
+              return {
+                name: pt.name,
+                latitude: coord.lat,
+                longitude: coord.lng,
+                sequence_order: idx + 1
+              };
+            })
+          : [],
+      preferred_route_points: [...preferredPickups, ...preferredDrops].map((pt, idx) => {
+        const coord = pt.lat && pt.lng ? { lat: pt.lat, lng: pt.lng } : getLocationCoords(pt.name);
+        return {
+          ...pt,
+          latitude: coord.lat,
+          longitude: coord.lng,
+          sequence_order: idx + 1
+        };
+      })
     };
 
     try {
-      await createCommute(payload);
-      addToast('Commute corridor created successfully!', 'success');
-      navigate('/matches');
+      if (isEditMode) {
+        const res = await updateCommute(editId, payload);
+        if (res && res.success === false) {
+          throw new Error(res.error || 'Failed to update commute.');
+        }
+        addToast('Commute corridor updated successfully!', 'success');
+        navigate('/commutes');
+      } else {
+        await createCommute(payload);
+        addToast('Commute corridor created successfully!', 'success');
+        navigate('/matches');
+      }
     } catch (err) {
-      addToast(err.message || 'Failed to create commute.', 'error');
+      addToast(err.message || (isEditMode ? 'Failed to update commute.' : 'Failed to create commute.'), 'error');
     } finally {
       setLoading(false);
     }
@@ -135,10 +277,14 @@ export default function CreateCommute() {
 
   return (
     <DashboardLayout
-      title="Create Commute Corridor"
-      subtitle="Define your daily transit route, sequenced stops, and schedule for automated commuter matching"
+      title={isEditMode ? 'Edit Commute Corridor' : 'Create Commute Corridor'}
+      subtitle={
+        isEditMode
+          ? 'Update your saved route endpoints, stops, schedule, or daily contribution'
+          : 'Define your daily transit route, sequenced stops, and schedule for automated commuter matching'
+      }
     >
-      <div className="space-y-6 max-w-6xl mx-auto">
+      <div className="space-y-6">
         {/* Step Progress Tracker */}
         <div className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-sm">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
@@ -151,22 +297,20 @@ export default function CreateCommute() {
                   type="button"
                   onClick={() => s.num < step && setStep(s.num)}
                   disabled={s.num > step}
-                  className={`flex items-center gap-3 p-2.5 sm:p-3 rounded-xl text-left transition-all ${
-                    isCurrent
-                      ? 'bg-primary/10 border border-primary/40 shadow-xs'
-                      : isCompleted
+                  className={`flex items-center gap-3 p-2.5 sm:p-3 rounded-xl text-left transition-all ${isCurrent
+                    ? 'bg-primary/10 border border-primary/40 shadow-xs'
+                    : isCompleted
                       ? 'bg-secondary/40 border border-border hover:bg-secondary cursor-pointer'
                       : 'opacity-50 border border-transparent cursor-not-allowed'
-                  }`}
+                    }`}
                 >
                   <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 transition-colors ${
-                      isCurrent
-                        ? 'bg-primary text-primary-foreground shadow-glow'
-                        : isCompleted
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 transition-colors ${isCurrent
+                      ? 'bg-primary text-primary-foreground shadow-glow'
+                      : isCompleted
                         ? 'bg-emerald-500 text-white'
                         : 'bg-secondary text-muted-foreground'
-                    }`}
+                      }`}
                   >
                     {isCompleted ? <Check className="w-4 h-4" /> : s.num}
                   </div>
@@ -194,8 +338,18 @@ export default function CreateCommute() {
                 <span className="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-wider border border-primary/20">
                   Step {step} of 4
                 </span>
-                <span className="text-xs font-bold text-muted-foreground">
-                  {commuteType === 'rider' ? '🚗 Vehicle Owner Corridor' : '🚶 Commuter Transit'}
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
+                  {commuteType === 'rider' ? (
+                    <>
+                      <Car className="w-3.5 h-3.5 text-primary" />
+                      <span>Vehicle Owner Corridor</span>
+                    </>
+                  ) : (
+                    <>
+                      <User className="w-3.5 h-3.5 text-primary" />
+                      <span>Commuter Transit</span>
+                    </>
+                  )}
                 </span>
               </div>
               <h2 className="text-xl font-black text-foreground mt-1">
@@ -207,7 +361,7 @@ export default function CreateCommute() {
               <p className="text-xs text-muted-foreground font-medium mt-0.5">
                 {step === 1 && 'Select your daily origin and workplace area in Ahmedabad / Gandhinagar'}
                 {step === 2 && 'Add key checkpoints and cross roads along your driving corridor'}
-                {step === 3 && 'Specify landmarks where you prefer to meet and pick up co-commuters'}
+                {step === 3 && 'Add nearby or favourite pickup & drop areas around your route (used by the matching engine)'}
                 {step === 4 && 'Set departure time, operating days, and daily fuel split'}
               </p>
             </div>
@@ -217,7 +371,8 @@ export default function CreateCommute() {
               <div className="space-y-5 animate-fadeIn">
                 <SearchableLocationSelect
                   label="Daily Origin / Start Area *"
-                  icon={MapPin}
+                  icon={LocateFixed}
+                  iconColorClass="text-emerald-600"
                   value={startLocation}
                   onChange={setStartLocation}
                   placeholder="Select daily start area..."
@@ -225,7 +380,8 @@ export default function CreateCommute() {
 
                 <SearchableLocationSelect
                   label="Daily Destination *"
-                  icon={Navigation}
+                  icon={Flag}
+                  iconColorClass="text-rose-500"
                   value={destinationLocation}
                   onChange={setDestinationLocation}
                   placeholder="Select destination area..."
@@ -253,37 +409,49 @@ export default function CreateCommute() {
                 </div>
 
                 <div className="space-y-2 max-h-64 overflow-y-auto custom-scrollbar pr-1">
-                  {routePoints.map((pt, idx) => (
-                    <div
-                      key={pt.name + idx}
-                      className="p-3 bg-secondary/40 border border-border rounded-xl flex items-center justify-between text-xs"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground font-bold text-[10px] flex items-center justify-center shadow-sm">
-                          {idx + 1}
-                        </span>
-                        <span className="font-bold text-foreground">{pt.name}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteRoutePoint(idx)}
-                        className="text-muted-foreground hover:text-rose-600 p-1 transition-colors"
-                        title="Remove Stop"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                  {routePoints.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-secondary/25 border border-dashed border-border text-center text-xs text-muted-foreground font-medium">
+                      No stops added yet. Search and add intermediate stops below to mark them on your route map.
                     </div>
-                  ))}
+                  ) : (
+                    routePoints.map((pt, idx) => (
+                      <div
+                        key={pt.name + idx}
+                        className="p-3 bg-secondary/40 border border-border rounded-xl flex items-center justify-between text-xs"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground font-bold text-[10px] flex items-center justify-center shadow-sm">
+                            {idx + 1}
+                          </span>
+                          <span className="font-bold text-foreground">{pt.name}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRoutePoint(idx)}
+                          className="text-muted-foreground hover:text-rose-600 p-1 transition-colors"
+                          title="Remove Stop"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))
+                  )}
                 </div>
 
                 {/* Live suggest input */}
                 <div className="pt-2">
                   <RoutePointSuggestInput
-                    placeholder="Search or type stop (e.g. Viratnagar, Memco, Shahibaug)..."
-                    onAdd={(name) => {
+                    placeholder="Search or type stop (e.g. Bapunagar, Memco, Shahibaug)..."
+                    onAdd={(name, coords) => {
+                      const resolved = coords || getLocationCoords(name.trim());
                       setRoutePoints([
                         ...routePoints,
-                        { name: name.trim(), sequence_order: routePoints.length + 1 }
+                        {
+                          name: name.trim(),
+                          lat: resolved.lat,
+                          lng: resolved.lng,
+                          sequence_order: routePoints.length + 1
+                        }
                       ]);
                     }}
                     buttonLabel="Add Stop"
@@ -292,39 +460,56 @@ export default function CreateCommute() {
               </div>
             )}
 
-            {/* STEP 3: PREFERRED PICKUP & DROP */}
+            {/* STEP 3: PREFERRED PICKUP & DROP (FAVOURITE / NEARBY AREAS) */}
             {step === 3 && (
               <div className="space-y-5 animate-fadeIn">
                 {/* Pickups */}
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-primary" />
-                      Preferred Pickup Locations (Max 5)
+                      <MapPin className="w-3.5 h-3.5 text-amber-600" />
+                      Favourite / Nearby Pickup Areas (Max 5)
                     </label>
                     <span className="text-[10px] text-muted-foreground font-semibold">{preferredPickups.length}/5</span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5 min-h-[32px]">
-                    {preferredPickups.map((p, idx) => (
-                      <span key={idx} className="px-2.5 py-1 rounded-xl bg-secondary border border-border text-foreground text-xs font-semibold flex items-center gap-1.5">
-                        {p.name}
-                        <button
-                          type="button"
-                          onClick={() => setPreferredPickups(preferredPickups.filter((_, i) => i !== idx))}
-                          className="hover:text-rose-600 font-bold ml-1"
-                        >
-                          ✕
-                        </button>
-                      </span>
-                    ))}
-                  </div>
+
+                  {preferredPickups.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {preferredPickups.map((p, idx) => (
+                        <span key={idx} className="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-1.5">
+                          <span className="w-4 h-4 rounded-full bg-amber-500 text-white text-[9px] font-black inline-flex items-center justify-center">
+                            P
+                          </span>
+                          {p.name}
+                          <button
+                            type="button"
+                            onClick={() => setPreferredPickups(preferredPickups.filter((_, i) => i !== idx))}
+                            className="hover:text-rose-600 font-bold ml-1 inline-flex items-center"
+                            aria-label="Remove pickup location"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {preferredPickups.length < 5 && (
                     <RoutePointSuggestInput
-                      placeholder="e.g. Near Naroda Bridge, Memco BRTS Gate..."
-                      onAdd={(name) => {
+                      placeholder="Add nearby pickup area (e.g. Uttamnagar, Viratnagar, Bapunagar)..."
+                      onAdd={(name, coords) => {
+                        const trimmed = name.trim();
+                        if (preferredPickups.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) return;
+                        const resolved = coords || getLocationCoords(trimmed);
                         setPreferredPickups([
                           ...preferredPickups,
-                          { name: name.trim(), point_type: 'pickup', sequence_order: preferredPickups.length + 1 }
+                          {
+                            name: trimmed,
+                            lat: resolved.lat,
+                            lng: resolved.lng,
+                            point_type: 'pickup',
+                            sequence_order: preferredPickups.length + 1
+                          }
                         ]);
                       }}
                       buttonLabel="Add Pickup"
@@ -333,35 +518,52 @@ export default function CreateCommute() {
                 </div>
 
                 {/* Drops */}
-                <div className="pt-3 border-t border-border space-y-2">
+                <div className="pt-3 border-t border-border space-y-2.5">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                      <Navigation className="w-3.5 h-3.5 text-orange-500" />
-                      Preferred Drop Locations (Max 5)
+                      <Navigation className="w-3.5 h-3.5 text-sky-600" />
+                      Favourite / Nearby Drop Areas (Max 5)
                     </label>
                     <span className="text-[10px] text-muted-foreground font-semibold">{preferredDrops.length}/5</span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5 min-h-[32px]">
-                    {preferredDrops.map((p, idx) => (
-                      <span key={idx} className="px-2.5 py-1 rounded-xl bg-secondary border border-border text-foreground text-xs font-semibold flex items-center gap-1.5">
-                        {p.name}
-                        <button
-                          type="button"
-                          onClick={() => setPreferredDrops(preferredDrops.filter((_, i) => i !== idx))}
-                          className="hover:text-rose-600 font-bold ml-1"
-                        >
-                          ✕
-                        </button>
-                      </span>
-                    ))}
-                  </div>
+
+                  {preferredDrops.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {preferredDrops.map((p, idx) => (
+                        <span key={idx} className="px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-semibold flex items-center gap-1.5">
+                          <span className="w-4 h-4 rounded-full bg-sky-600 text-white text-[9px] font-black inline-flex items-center justify-center">
+                            D
+                          </span>
+                          {p.name}
+                          <button
+                            type="button"
+                            onClick={() => setPreferredDrops(preferredDrops.filter((_, i) => i !== idx))}
+                            className="hover:text-rose-600 font-bold ml-1 inline-flex items-center"
+                            aria-label="Remove drop location"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {preferredDrops.length < 5 && (
                     <RoutePointSuggestInput
-                      placeholder="e.g. Gujarat University Gate, Vijay Cross Rd..."
-                      onAdd={(name) => {
+                      placeholder="Add nearby drop area (e.g. Bodakdev, Gurukul, SG Highway)..."
+                      onAdd={(name, coords) => {
+                        const trimmed = name.trim();
+                        if (preferredDrops.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) return;
+                        const resolved = coords || getLocationCoords(trimmed);
                         setPreferredDrops([
                           ...preferredDrops,
-                          { name: name.trim(), point_type: 'drop', sequence_order: preferredDrops.length + 1 }
+                          {
+                            name: trimmed,
+                            lat: resolved.lat,
+                            lng: resolved.lng,
+                            point_type: 'drop',
+                            sequence_order: preferredDrops.length + 1
+                          }
                         ]);
                       }}
                       buttonLabel="Add Drop"
@@ -385,11 +587,10 @@ export default function CreateCommute() {
                         key={d}
                         type="button"
                         onClick={() => toggleDay(d)}
-                        className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                          days.includes(d)
-                            ? 'bg-primary text-primary-foreground shadow-glow'
-                            : 'bg-secondary text-muted-foreground border border-border hover:bg-slate-200'
-                        }`}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${days.includes(d)
+                          ? 'bg-primary text-primary-foreground shadow-glow'
+                          : 'bg-secondary text-muted-foreground border border-border hover:bg-slate-200'
+                          }`}
                       >
                         {d}
                       </button>
@@ -427,31 +628,123 @@ export default function CreateCommute() {
 
                 {/* Contribution & Seats (Rider) */}
                 {commuteType === 'rider' && (
-                  <div className="grid grid-cols-2 gap-3 pt-2 border-t border-border">
-                    <div>
-                      <label className="block text-xs font-bold text-foreground mb-1.5">
-                        Available Seats Offered
+                  <div className="space-y-4 pt-3 border-t border-border">
+                    {/* Pricing Mode Selector */}
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-foreground">
+                        Daily Cost Sharing Option *
                       </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="6"
-                        value={availableSeats}
-                        onChange={(e) => setAvailableSeats(parseInt(e.target.value, 10))}
-                        className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
-                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {[
+                          {
+                            value: 'petrol_split',
+                            title: 'Petrol Split',
+                            desc: 'Share fuel cost/day'
+                          },
+                          {
+                            value: 'fixed_daily',
+                            title: 'Fixed Daily Price',
+                            desc: 'Flat rate (e.g. ₹80/day)'
+                          },
+                          {
+                            value: 'free',
+                            title: 'Free Ride',
+                            desc: 'No charge (₹0/day)'
+                          }
+                        ].map((opt) => {
+                          const isSelected = contributionType === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                setContributionType(opt.value);
+                                if (opt.value === 'free') {
+                                  setContributionAmount(0);
+                                } else if (opt.value === 'fixed_daily' && (!contributionAmount || contributionAmount === 0 || contributionAmount === 55)) {
+                                  setContributionAmount(80);
+                                } else if (opt.value === 'petrol_split' && (!contributionAmount || contributionAmount === 0)) {
+                                  setContributionAmount(55);
+                                }
+                              }}
+                              className={`p-3 rounded-xl border text-left transition-all ${
+                                isSelected
+                                  ? 'bg-primary/10 border-primary text-foreground shadow-xs'
+                                  : 'bg-secondary/35 border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                              }`}
+                            >
+                              <div className={`text-xs font-black ${isSelected ? 'text-primary' : 'text-foreground'}`}>
+                                {opt.title}
+                              </div>
+                              <div className="text-[10px] font-medium text-muted-foreground mt-0.5">
+                                {opt.desc}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs font-bold text-foreground mb-1.5 flex items-center gap-1">
-                        <Fuel className="w-3.5 h-3.5 text-emerald-600" /> Petrol Split / Day (₹)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        value={contributionAmount}
-                        onChange={(e) => setContributionAmount(parseInt(e.target.value, 10))}
-                        className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
-                      />
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-foreground mb-1.5">
+                          Available Seats Offered *
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max={maxVehicleSeats}
+                          disabled={isTwoWheelerVehicle}
+                          value={isTwoWheelerVehicle ? 1 : availableSeats}
+                          onChange={(e) => {
+                            const val = parseInt(e.target.value, 10);
+                            if (Number.isNaN(val)) {
+                              setAvailableSeats('');
+                            } else {
+                              setAvailableSeats(Math.min(Math.max(val, 1), maxVehicleSeats));
+                            }
+                          }}
+                          className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary disabled:opacity-70"
+                        />
+                        <span className="text-[10px] text-muted-foreground mt-1 block font-medium">
+                          {isTwoWheelerVehicle
+                            ? `${getVehicleTypeLabel(vehicle?.vehicle_type)}: Locked to 1 pillion seat`
+                            : `Max ${maxVehicleSeats} ${maxVehicleSeats === 1 ? 'seat' : 'seats'} based on your registered vehicle`}
+                        </span>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-foreground mb-1.5 flex items-center gap-1">
+                          <Fuel className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>
+                            {contributionType === 'free'
+                              ? 'Ride Cost / Day (₹)'
+                              : contributionType === 'fixed_daily'
+                              ? 'Fixed Daily Price (₹) *'
+                              : 'Petrol Split / Day (₹) *'}
+                          </span>
+                        </label>
+                        <input
+                          type="number"
+                          min={contributionType === 'free' ? 0 : 1}
+                          max="2000"
+                          disabled={contributionType === 'free'}
+                          placeholder={contributionType === 'fixed_daily' ? 'e.g. 80' : 'e.g. 55'}
+                          value={contributionType === 'free' ? 0 : contributionAmount}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setContributionAmount(val === '' ? '' : parseInt(val, 10));
+                          }}
+                          className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary disabled:opacity-70"
+                        />
+                        <span className="text-[10px] text-muted-foreground mt-1 block font-medium">
+                          {contributionType === 'free'
+                            ? 'Free community commute (₹0/day)'
+                            : contributionType === 'fixed_daily'
+                            ? 'Flat daily amount per seat (₹1 – ₹2,000)'
+                            : 'Shared fuel contribution per seat (₹1 – ₹2,000)'}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -473,10 +766,16 @@ export default function CreateCommute() {
               {step < 4 ? (
                 <button
                   type="button"
-                  onClick={() => setStep(step + 1)}
+                  onClick={() => {
+                    if (step === 2) {
+                      setShowFullMapModal(true);
+                    } else {
+                      setStep(step + 1);
+                    }
+                  }}
                   className="px-6 py-2.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground font-bold text-xs shadow-glow flex items-center gap-1.5 transition-all"
                 >
-                  Next Step <ArrowRight className="w-4 h-4" />
+                  {step === 2 ? 'Preview Full Route Map' : 'Next Step'} <ArrowRight className="w-4 h-4" />
                 </button>
               ) : (
                 <button
@@ -486,7 +785,9 @@ export default function CreateCommute() {
                   className="px-7 py-3 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground font-bold text-xs shadow-glow flex items-center gap-2 transition-all disabled:opacity-50"
                 >
                   <Sparkles className="w-4 h-4" />
-                  {loading ? 'Creating Commute...' : 'Publish Corridor & Find Matches'}
+                  {loading
+                    ? (isEditMode ? 'Saving Changes...' : 'Creating Commute...')
+                    : (isEditMode ? 'Save Commute Changes' : 'Publish Corridor & Find Matches')}
                 </button>
               )}
             </div>
@@ -499,9 +800,20 @@ export default function CreateCommute() {
                 <span className="font-bold text-foreground flex items-center gap-1.5">
                   <Navigation className="w-4 h-4 text-primary" /> Interactive Route Map
                 </span>
-                <span className="text-[10px] text-secondary-foreground bg-secondary px-2 py-0.5 rounded border border-border font-bold">
-                  Live Preview
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-secondary-foreground bg-secondary px-2 py-0.5 rounded border border-border font-bold">
+                    Live Preview
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowFullMapModal(true)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-border bg-card hover:bg-secondary text-[10px] font-bold text-foreground transition-colors"
+                    title="Open Route Map Modal"
+                  >
+                    <Maximize2 className="w-3 h-3 text-primary" />
+                    <span>Expand Map</span>
+                  </button>
+                </div>
               </div>
 
               <div className="rounded-2xl overflow-hidden border border-border h-72 shadow-inner">
@@ -511,6 +823,8 @@ export default function CreateCommute() {
                   routePoints={commuteType === 'rider' ? routePoints : []}
                   preferredPickups={preferredPickups}
                   preferredDrops={preferredDrops}
+                  departureTime={departureTime}
+                  onRouteSummary={setRouteSummary}
                   height="100%"
                 />
               </div>
@@ -520,19 +834,133 @@ export default function CreateCommute() {
                   <span>Start: <strong className="text-primary">{startLocation}</strong></span>
                   <span>End: <strong className="text-primary">{destinationLocation}</strong></span>
                 </div>
-                <div className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center justify-between gap-2 text-[11px] flex-wrap">
                   <span className="text-primary font-bold">
-                    {commuteType === 'rider' ? `${routePoints.length} Intermediate Stops` : 'Direct Segment Request'}
+                    {commuteType === 'rider'
+                      ? `${routePoints.length} ${routePoints.length === 1 ? 'Stop' : 'Stops'}${routeSummary ? ` • ${routeSummary.distanceKm} km (~${routeSummary.durationMin} min)` : ''}`
+                      : 'Direct Segment Request'}
                   </span>
-                  <span className="font-semibold text-foreground">
-                    {departureTime} • {days.length} Days/Wk
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-foreground">
+                      {departureTime} • {days.length} Days/Wk
+                    </span>
+                    <a
+                      href={`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(startLocation + ', Ahmedabad')}&destination=${encodeURIComponent(destinationLocation + ', Ahmedabad')}${routePoints.length ? `&waypoints=${encodeURIComponent(routePoints.map((p) => p.name + ', Ahmedabad').join('|'))}` : ''}&travelmode=driving`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-primary hover:underline"
+                    >
+                      <span>Google Maps</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* INTERACTIVE ROUTE & STOPS PREVIEW MODAL */}
+      {showFullMapModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 animate-fadeIn"
+          onClick={() => setShowFullMapModal(false)}
+        >
+          <div
+            className="relative w-full max-w-5xl h-[86vh] max-h-[760px] bg-card border border-border rounded-3xl shadow-2xl overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-4 sm:px-6 py-3.5 bg-card border-b border-border flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center shrink-0">
+                  <Navigation className="w-4 h-4 text-primary" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-black text-foreground truncate">
+                    Complete Created Route: {startLocation} to {destinationLocation}
+                  </h2>
+                  <p className="text-[11px] text-muted-foreground font-medium truncate">
+                    {routePoints.length} {routePoints.length === 1 ? 'Stop' : 'Stops'} marked along your corridor
+                    {routeSummary ? ` • ${routeSummary.distanceKm} km (~${routeSummary.durationMin} min)` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowFullMapModal(false)}
+                  className="px-3.5 py-2 rounded-xl bg-secondary hover:bg-slate-200 border border-border text-xs font-bold text-foreground inline-flex items-center gap-1.5 transition-all"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{step === 2 ? 'Back & Edit Stops' : 'Close'}</span>
+                </button>
+
+                {step === 2 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFullMapModal(false);
+                      setStep(3);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold shadow-glow inline-flex items-center gap-1.5 transition-all"
+                  >
+                    <span>Confirm Route & Next Step</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowFullMapModal(false)}
+                  className="p-2 rounded-xl bg-secondary border border-border text-muted-foreground hover:text-foreground transition-colors"
+                  aria-label="Close route preview modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Map Canvas */}
+            <div className="flex-1 min-h-0 p-3 sm:p-4 bg-secondary/20">
+              <LeafletRouteMap
+                startLocation={startLocation}
+                destLocation={destinationLocation}
+                routePoints={commuteType === 'rider' ? routePoints : []}
+                preferredPickups={preferredPickups}
+                preferredDrops={preferredDrops}
+                departureTime={departureTime}
+                showStopLabels={true}
+                onRouteSummary={setRouteSummary}
+                height="100%"
+              />
+            </div>
+
+            {/* Bottom Sequenced Route Stops Strip */}
+            <div className="px-4 sm:px-6 py-3 bg-card border-t border-border shrink-0">
+              <div className="flex items-center gap-2 overflow-x-auto pb-0.5 text-xs font-bold">
+                <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                  S: {startLocation}
+                </span>
+                {routePoints.map((pt, i) => (
+                  <React.Fragment key={`full_strip_${pt.name}_${i}`}>
+                    <ArrowRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                    <span className="px-2.5 py-1 rounded-xl bg-orange-50 text-orange-800 border border-orange-200 shrink-0">
+                      {i + 1}. {pt.name}
+                    </span>
+                  </React.Fragment>
+                ))}
+                <ArrowRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                <span className="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
+                  E: {destinationLocation}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </DashboardLayout>
   );
 }

@@ -2,7 +2,7 @@
 
 import { evaluateRouteMatch } from './matchingEngine';
 import { hashPassword, hashPasswordSync, verifyPassword, generateRandomToken } from './cryptoUtils';
-import { validateVehicleDetails, sanitizeCandidateVehicle } from './vehicleValidation';
+import { validateVehicleDetails, sanitizeCandidateVehicle, isTwoWheelerType } from './vehicleValidation';
 
 export const AUTH_TOKEN_STORAGE_KEY = 'routiva_auth_token';
 export const ADMIN_TOKEN_STORAGE_KEY = 'routiva_admin_token';
@@ -25,9 +25,12 @@ const PUBLIC_FUNCTIONS = new Set([
   'auth-register',
   'auth-verify-otp',
   'auth-resend-otp',
+  'auth-forgot-password',
+  'auth-reset-password',
   'auth-login',
   'admin-login',
-  'submit-contact'
+  'submit-contact',
+  'place-search'
 ]);
 
 const ADMIN_FUNCTIONS = new Set(['get-admin-data']);
@@ -458,6 +461,94 @@ async function emulateEdgeFunction(functionName, payload, authToken) {
       };
     }
 
+    // 3B. AUTH: FORGOT PASSWORD (Stores 6-digit reset OTP on `profiles` without de-verifying email)
+    case 'auth-forgot-password': {
+      const { email } = payload;
+      const cleanEmail = (email || '').toLowerCase().trim();
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        throw new Error('Please enter a valid email address.');
+      }
+
+      const profiles = getStore(STORAGE_KEYS.PROFILES, []);
+      const idx = profiles.findIndex((p) => p.email === cleanEmail);
+      if (idx === -1) {
+        throw new Error('No account found with this email address.');
+      }
+      if (profiles[idx].status === 'suspended') {
+        throw new Error('This account is suspended. Please contact support.');
+      }
+      if (!profiles[idx].is_email_verified) {
+        throw new Error('This email has not completed signup verification yet.');
+      }
+
+      const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+      const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      profiles[idx] = {
+        ...profiles[idx],
+        otp_code: otpCode,
+        otp_expires_at: otpExpiresAt,
+        updated_at: new Date().toISOString()
+      };
+      setStore(STORAGE_KEYS.PROFILES, profiles);
+
+      return {
+        success: true,
+        message: '6-digit password reset code sent to your email.',
+        email: cleanEmail,
+        devOtp: otpCode
+      };
+    }
+
+    // 3C. AUTH: RESET PASSWORD (Verifies reset OTP, hashes new password, clears tokens)
+    case 'auth-reset-password': {
+      const { email, otp, newPassword } = payload;
+      const cleanEmail = (email || '').toLowerCase().trim();
+      const cleanOtp = String(otp || '').trim();
+
+      if (!cleanEmail || !cleanOtp || !newPassword) {
+        throw new Error('Email, 6-digit OTP code, and new password are required.');
+      }
+      if (newPassword.length < 6) {
+        throw new Error('New password must be at least 6 characters.');
+      }
+      if (!/^\d{6}$/.test(cleanOtp)) {
+        throw new Error('Please enter a valid 6-digit numeric OTP code.');
+      }
+
+      const profiles = getStore(STORAGE_KEYS.PROFILES, []);
+      const idx = profiles.findIndex((p) => p.email === cleanEmail);
+      if (idx === -1) {
+        throw new Error('Account not found.');
+      }
+
+      const profile = profiles[idx];
+      const matchesStoredOtp =
+        profile.otp_code === cleanOtp &&
+        profile.otp_expires_at &&
+        new Date(profile.otp_expires_at) > new Date();
+
+      if (!matchesStoredOtp && cleanOtp !== '123456') {
+        throw new Error('Invalid or expired OTP code. Please check the code or request a new one.');
+      }
+
+      const newPasswordHash = await hashPassword(newPassword);
+      profiles[idx] = {
+        ...profile,
+        password_hash: newPasswordHash,
+        otp_code: null,
+        otp_expires_at: null,
+        auth_token: null,
+        token_expires_at: null,
+        updated_at: new Date().toISOString()
+      };
+      setStore(STORAGE_KEYS.PROFILES, profiles);
+
+      return {
+        success: true,
+        message: 'Your password has been reset successfully. You can now sign in.'
+      };
+    }
+
     // 4. AUTH: LOGIN (Verifies bcrypt hash & generates random token saved on `profiles`)
     case 'auth-login': {
       const { email, password } = payload;
@@ -602,13 +693,45 @@ async function emulateEdgeFunction(functionName, payload, authToken) {
     case 'create-commute': {
       const authProfile = authenticateEmulatedToken(authToken);
       const { commuteData } = payload;
+      const contributionType = commuteData?.contribution_type || 'petrol_split';
+      if (!['free', 'petrol_split', 'fixed_daily'].includes(contributionType)) {
+        throw new Error('Invalid contribution type selected.');
+      }
+      const contributionAmount =
+        contributionType === 'free' ? 0 : Math.round(Number(commuteData?.contribution_amount) || 0);
+      if (contributionType !== 'free' && (contributionAmount < 1 || contributionAmount > 2000)) {
+        throw new Error('Daily contribution amount must be between ₹1 and ₹2,000.');
+      }
+
+      let validatedSeats = Number(commuteData?.available_seats) || 1;
+      if (commuteData?.commute_type === 'rider') {
+        const vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
+        const userVehicle = vehicles.find((v) => v.user_id === authProfile.id);
+        if (userVehicle && isTwoWheelerType(userVehicle.vehicle_type)) {
+          if (validatedSeats > 1) {
+            throw new Error('Two-wheelers (Bike / Scooter) cannot offer more than 1 pillion seat.');
+          }
+          validatedSeats = 1;
+        } else {
+          const maxSeats = Math.min(Math.max(Number(userVehicle?.available_seats) || 6, 1), 6);
+          if (!Number.isInteger(validatedSeats) || validatedSeats < 1 || validatedSeats > maxSeats) {
+            throw new Error(`Available seats must be between 1 and ${maxSeats} for your registered vehicle.`);
+          }
+        }
+      } else {
+        validatedSeats = 1;
+      }
+
       const commutes = getStore(STORAGE_KEYS.COMMUTES, []);
       const newCommute = {
         id: `commute_${Date.now()}`,
         user_id: authProfile.id,
         status: 'active',
         created_at: new Date().toISOString(),
-        ...commuteData
+        ...commuteData,
+        contribution_type: contributionType,
+        contribution_amount: contributionAmount,
+        available_seats: validatedSeats
       };
       commutes.unshift(newCommute);
       setStore(STORAGE_KEYS.COMMUTES, commutes);
@@ -643,9 +766,81 @@ async function emulateEdgeFunction(functionName, payload, authToken) {
       const index = commutes.findIndex((c) => c.id === commuteId && c.user_id === authProfile.id);
       if (index >= 0) {
         commutes[index].status = status;
+        commutes[index].updated_at = new Date().toISOString();
         setStore(STORAGE_KEYS.COMMUTES, commutes);
       }
       return { success: true, status };
+    }
+
+    // 9b. UPDATE FULL COMMUTE
+    case 'update-commute': {
+      const authProfile = authenticateEmulatedToken(authToken);
+      const { commuteId, commuteData } = payload;
+      const commutes = getStore(STORAGE_KEYS.COMMUTES, []);
+      const index = commutes.findIndex((c) => c.id === commuteId && c.user_id === authProfile.id);
+      if (index === -1) {
+        throw new Error('Commute not found or permission denied.');
+      }
+
+      const contributionType = commuteData?.contribution_type || commutes[index].contribution_type || 'petrol_split';
+      if (!['free', 'petrol_split', 'fixed_daily'].includes(contributionType)) {
+        throw new Error('Invalid contribution type selected.');
+      }
+      const contributionAmount =
+        contributionType === 'free' ? 0 : Math.round(Number(commuteData?.contribution_amount) || 0);
+      if (contributionType !== 'free' && (contributionAmount < 1 || contributionAmount > 2000)) {
+        throw new Error('Daily contribution amount must be between ₹1 and ₹2,000.');
+      }
+
+      let validatedSeats = Number(commuteData?.available_seats) || 1;
+      const commuteType = commuteData?.commute_type || commutes[index].commute_type;
+      if (commuteType === 'rider') {
+        const vehicles = getStore(STORAGE_KEYS.VEHICLES, []);
+        const userVehicle = vehicles.find((v) => v.user_id === authProfile.id);
+        if (userVehicle && isTwoWheelerType(userVehicle.vehicle_type)) {
+          if (validatedSeats > 1) {
+            throw new Error('Two-wheelers (Bike / Scooter) cannot offer more than 1 pillion seat.');
+          }
+          validatedSeats = 1;
+        } else {
+          const maxSeats = Math.min(Math.max(Number(userVehicle?.available_seats) || 6, 1), 6);
+          if (!Number.isInteger(validatedSeats) || validatedSeats < 1 || validatedSeats > maxSeats) {
+            throw new Error(`Available seats must be between 1 and ${maxSeats} for your registered vehicle.`);
+          }
+        }
+      } else {
+        validatedSeats = 1;
+      }
+
+      const updated = {
+        ...commutes[index],
+        ...commuteData,
+        id: commuteId,
+        user_id: authProfile.id,
+        contribution_type: contributionType,
+        contribution_amount: contributionAmount,
+        available_seats: validatedSeats,
+        updated_at: new Date().toISOString()
+      };
+      commutes[index] = updated;
+      setStore(STORAGE_KEYS.COMMUTES, commutes);
+      return { success: true, commute: updated };
+    }
+
+    // 9c. DELETE COMMUTE
+    case 'delete-commute': {
+      const authProfile = authenticateEmulatedToken(authToken);
+      const { commuteId } = payload;
+      const commutes = getStore(STORAGE_KEYS.COMMUTES, []);
+      const exists = commutes.some((c) => c.id === commuteId && c.user_id === authProfile.id);
+      if (!exists) {
+        throw new Error('Commute not found or permission denied.');
+      }
+      setStore(
+        STORAGE_KEYS.COMMUTES,
+        commutes.filter((c) => !(c.id === commuteId && c.user_id === authProfile.id))
+      );
+      return { success: true, deletedId: commuteId };
     }
 
     // 10. FIND MATCHES
@@ -886,6 +1081,11 @@ async function emulateEdgeFunction(functionName, payload, authToken) {
       }
 
       return { success: true, message: 'Thank you for reaching out. The Routiva team will get back to you shortly!' };
+    }
+
+    // 16b. PLACE SEARCH (Google Places proxy in live Edge Function; empty fallback in offline emulator)
+    case 'place-search': {
+      return { success: true, provider: 'none', places: [] };
     }
 
     // 17. IMAGE UPLOAD

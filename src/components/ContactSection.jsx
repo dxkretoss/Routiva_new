@@ -41,7 +41,7 @@ export default function ContactSection() {
   };
 
   return (
-    <section id="contact" className="py-20 relative bg-secondary/30 border-t border-border">
+    <section id="contact" className="py-10 sm:py-12 relative bg-secondary/30 border-t border-border">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center max-w-6xl mx-auto">
           {/* Left info */}
@@ -59,17 +59,17 @@ export default function ContactSection() {
 
             <div className="space-y-4 pt-4 text-xs sm:text-sm text-foreground">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-card border border-border flex items-center justify-center text-primary shadow-sm">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500/15 to-secondary border border-orange-500/20 flex items-center justify-center text-primary shadow-sm shrink-0">
                   <MapPin className="w-5 h-5" />
                 </div>
                 <div>
                   <span className="text-muted-foreground block text-[11px] font-medium">Primary Focus</span>
-                  <span className="font-bold text-foreground">Ahmedabad ↔ Gandhinagar, Gujarat</span>
+                  <span className="font-bold text-foreground">Ahmedabad - Gandhinagar, Gujarat</span>
                 </div>
               </div>
 
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-card border border-border flex items-center justify-center text-primary shadow-sm">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500/15 to-secondary border border-orange-500/20 flex items-center justify-center text-primary shadow-sm shrink-0">
                   <Mail className="w-5 h-5" />
                 </div>
                 <div>
@@ -93,7 +93,7 @@ export default function ContactSection() {
                 </p>
                 <button
                   onClick={() => setSubmitted(false)}
-                  className="mt-4 px-4 py-2 rounded-xl bg-secondary border border-border text-xs text-primary font-bold"
+                  className="mt-4 px-5 py-2.5 rounded-full bg-secondary border border-border text-xs text-primary font-bold"
                 >
                   Send Another Message
                 </button>
@@ -169,7 +169,7 @@ export default function ContactSection() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-3 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground font-bold text-xs shadow-glow flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                  className="w-full py-3.5 rounded-full bg-primary hover:bg-primary-hover text-primary-foreground font-bold text-xs sm:text-sm shadow-glow flex items-center justify-center gap-2 transition-all disabled:opacity-50"
                 >
                   <Send className="w-4 h-4" />
                   {isSubmitting ? 'Sending via Edge Function...' : 'Submit Message'}

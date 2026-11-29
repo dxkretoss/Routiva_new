@@ -20,7 +20,7 @@ import { useAuth } from '../context/AuthContext';
 
 export default function Dashboard() {
   const { profile } = useAuth();
-  const { activeCommute, matches, connections, toggleCommuteStatus } = useCommute();
+  const { commutes, activeCommute, matches, connections, toggleCommuteStatus } = useCommute();
 
   const pendingRequests = connections.filter((c) => c.status === 'pending');
   const acceptedPartners = connections.filter((c) => c.status === 'accepted');
@@ -87,9 +87,9 @@ export default function Dashboard() {
         </div>
 
         {/* Active Commute & Route Map Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mb-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* Active Commute Details */}
-          <div className="lg:col-span-7 bg-card border border-border rounded-3xl p-6 shadow-card space-y-5">
+          <div className="lg:col-span-7 bg-card border border-border rounded-3xl p-6 shadow-card flex flex-col h-full space-y-5">
             <div className="flex items-center justify-between pb-4 border-b border-border">
               <div>
                 <span className="text-[10px] uppercase font-bold tracking-wider text-primary bg-secondary px-2.5 py-0.5 rounded border border-border">
@@ -101,22 +101,30 @@ export default function Dashboard() {
               </div>
 
               {activeCommute && (
-                <button
-                  onClick={() => toggleCommuteStatus(activeCommute.id, activeCommute.status === 'active' ? 'paused' : 'active')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all shadow-sm ${
-                    activeCommute.status === 'active'
-                      ? 'bg-secondary text-primary border-border'
-                      : 'bg-muted text-muted-foreground border-border'
-                  }`}
-                >
-                  <Power className="w-3.5 h-3.5" />
-                  {activeCommute.status === 'active' ? 'Active' : 'Paused'}
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Link
+                    to="/commutes"
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold border border-border bg-secondary/60 hover:bg-secondary text-foreground transition-all"
+                  >
+                    Manage All ({commutes.length})
+                  </Link>
+                  <button
+                    onClick={() => toggleCommuteStatus(activeCommute.id, activeCommute.status === 'active' ? 'paused' : 'active')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all shadow-sm ${
+                      activeCommute.status === 'active'
+                        ? 'bg-secondary text-primary border-border'
+                        : 'bg-muted text-muted-foreground border-border'
+                    }`}
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    {activeCommute.status === 'active' ? 'Active' : 'Paused'}
+                  </button>
+                </div>
               )}
             </div>
 
             {activeCommute ? (
-              <>
+              <div className="space-y-5 flex-1">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                   <div className="bg-secondary/40 p-3 rounded-2xl border border-border">
                     <span className="text-muted-foreground block text-[10px] mb-0.5 font-semibold">Departure Time</span>
@@ -164,9 +172,9 @@ export default function Dashboard() {
                     </div>
                   </div>
                 )}
-              </>
+              </div>
             ) : (
-              <div className="text-center py-8 space-y-3">
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-6 space-y-3">
                 <p className="text-sm text-muted-foreground font-medium">You haven't set up a daily commute route yet.</p>
                 <Link
                   to="/create-commute"
@@ -179,8 +187,8 @@ export default function Dashboard() {
           </div>
 
           {/* Map Preview */}
-          <div className="lg:col-span-5 bg-card border border-border rounded-3xl p-5 shadow-card">
-            <div className="flex items-center justify-between mb-3 text-xs">
+          <div className="lg:col-span-5 bg-card border border-border rounded-3xl p-5 shadow-card flex flex-col h-full">
+            <div className="flex items-center justify-between mb-3 text-xs shrink-0">
               <span className="font-bold text-foreground flex items-center gap-1.5">
                 <Route className="w-4 h-4 text-primary" /> Live Transit Corridor
               </span>
@@ -188,16 +196,18 @@ export default function Dashboard() {
             </div>
 
             {activeCommute ? (
-              <LeafletRouteMap
-                startLocation={activeCommute.start_location}
-                destLocation={activeCommute.destination_location}
-                routePoints={activeCommute.route_points || []}
-                preferredPickups={activeCommute.preferred_route_points?.filter((p) => p.point_type === 'pickup') || []}
-                preferredDrops={activeCommute.preferred_route_points?.filter((p) => p.point_type === 'drop') || []}
-                height="300px"
-              />
+              <div className="flex-1 min-h-[240px]">
+                <LeafletRouteMap
+                  startLocation={activeCommute.start_location}
+                  destLocation={activeCommute.destination_location}
+                  routePoints={activeCommute.route_points || []}
+                  preferredPickups={activeCommute.preferred_route_points?.filter((p) => p.point_type === 'pickup') || []}
+                  preferredDrops={activeCommute.preferred_route_points?.filter((p) => p.point_type === 'drop') || []}
+                  height="100%"
+                />
+              </div>
             ) : (
-              <div className="h-[300px] bg-secondary/40 rounded-2xl flex items-center justify-center text-xs text-muted-foreground font-medium">
+              <div className="flex-1 min-h-[220px] bg-secondary/40 rounded-2xl flex items-center justify-center text-xs text-muted-foreground font-medium">
                 Map will appear when commute is created
               </div>
             )}
@@ -205,7 +215,7 @@ export default function Dashboard() {
         </div>
 
         {/* Top Matches Section */}
-        <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 shadow-card mb-12">
+        <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 shadow-card mb-6">
           <div className="flex items-center justify-between pb-4 border-b border-border mb-6">
             <div>
               <h2 className="text-lg font-bold text-foreground flex items-center gap-2">

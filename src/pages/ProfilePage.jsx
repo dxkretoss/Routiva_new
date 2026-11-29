@@ -283,12 +283,22 @@ export default function ProfilePage() {
                   <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
                     {displayName}
                   </h1>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                  <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
                     role === 'rider'
                       ? 'bg-primary text-primary-foreground'
                       : 'bg-orange-100 text-orange-800'
                   }`}>
-                    {role === 'rider' ? '🚗 Vehicle Owner / Rider' : '🚶 Commuter / Seeker'}
+                    {role === 'rider' ? (
+                      <>
+                        <Car className="w-3 h-3" />
+                        <span>Vehicle Owner / Rider</span>
+                      </>
+                    ) : (
+                      <>
+                        <User className="w-3 h-3" />
+                        <span>Commuter / Seeker</span>
+                      </>
+                    )}
                   </span>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
                     <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Verified
@@ -888,12 +898,22 @@ export default function ProfilePage() {
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border/80">
                     <div className="flex items-center gap-2">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
                         commute.commute_type === 'rider'
                           ? 'bg-primary text-primary-foreground'
                           : 'bg-orange-100 text-orange-800'
                       }`}>
-                        {commute.commute_type === 'rider' ? '🚗 Vehicle Owner' : '🚶 Passenger'}
+                        {commute.commute_type === 'rider' ? (
+                          <>
+                            <Car className="w-3 h-3" />
+                            <span>Vehicle Owner</span>
+                          </>
+                        ) : (
+                          <>
+                            <User className="w-3 h-3" />
+                            <span>Passenger</span>
+                          </>
+                        )}
                       </span>
                       <span className="text-xs font-black text-foreground">
                         {commute.start_location} → {commute.destination_location}

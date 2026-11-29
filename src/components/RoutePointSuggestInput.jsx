@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MapPin, Search, Plus, Loader2 } from 'lucide-react';
-import { AHMEDABAD_LOCATIONS } from '../lib/geoUtils';
+import { MapPin, Plus, Loader2 } from 'lucide-react';
+import { registerCustomLocationCoords } from '../lib/geoUtils';
+import { getLocalLocationSuggestions, searchAhmedabadGandhinagarPlaces } from '../lib/locationSearch';
 
 export default function RoutePointSuggestInput({
-  placeholder = 'Add stop (e.g. Viratnagar, Memco, Shahibaug)...',
+  placeholder = 'Add stop (e.g. Bapunagar, Sadguru Park, Memco)...',
   onAdd,
   buttonLabel = 'Add',
   buttonIcon: ButtonIcon = Plus,
@@ -15,104 +16,48 @@ export default function RoutePointSuggestInput({
   const [loading, setLoading] = useState(false);
   const containerRef = useRef(null);
   const debounceTimerRef = useRef(null);
+  const abortRef = useRef(null);
 
-  // Local static locations list for 0ms instant matching
-  const localList = Object.keys(AHMEDABAD_LOCATIONS).map((key) => ({
-    name: key,
-    description: AHMEDABAD_LOCATIONS[key].label,
-    source: 'local'
-  }));
-
-  // Fetch Photon suggestions + combine with local suggestions
   useEffect(() => {
-    if (!query.trim() || query.trim().length < 2) {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
       setSuggestions([]);
       setIsOpen(false);
+      setLoading(false);
       return;
     }
 
-    const q = query.trim().toLowerCase();
-
-    // 1. Instant local filter
-    const localMatches = localList
-      .filter(
-        (loc) =>
-          loc.name.toLowerCase().includes(q) ||
-          loc.description.toLowerCase().includes(q)
-      )
-      .slice(0, 4);
-
-    setSuggestions(localMatches);
+    // 1. Instant local matches
+    const instant = getLocalLocationSuggestions(trimmed, 5);
+    setSuggestions(instant);
     setIsOpen(true);
 
-    // 2. Debounced remote Photon API call (OpenStreetMap)
+    // 2. Debounced bounded street/society/landmark search (Nominatim + Photon)
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    if (abortRef.current) abortRef.current.abort();
+
     debounceTimerRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      abortRef.current = controller;
       try {
         setLoading(true);
-        // Photon API strictly biased & targeted for Ahmedabad & Gandhinagar corridor
-        const searchPhrase = query.trim().toLowerCase().includes('ahmedabad') || query.trim().toLowerCase().includes('gandhinagar')
-          ? query.trim()
-          : `${query.trim()} Ahmedabad`;
-
-        const res = await fetch(
-          `https://photon.komoot.io/api/?q=${encodeURIComponent(
-            searchPhrase
-          )}&lat=23.03&lon=72.58&limit=8`
-        );
-
-        if (res.ok) {
-          const data = await res.json();
-          // Filter strictly within Ahmedabad & Gandhinagar bounding box (Lat 22.80-23.40, Lng 72.30-72.85)
-          const remoteResults = (data.features || [])
-            .filter((f) => {
-              const coords = f.geometry?.coordinates; // [lng, lat]
-              if (!coords || coords.length < 2) return false;
-              const [lng, lat] = coords;
-              const inBoundingBox = lat >= 22.80 && lat <= 23.40 && lng >= 72.30 && lng <= 72.85;
-              const props = f.properties || {};
-              const textMatches =
-                (props.city && (props.city.includes('Ahmedabad') || props.city.includes('Gandhinagar'))) ||
-                (props.district && (props.district.includes('Ahmedabad') || props.district.includes('Gandhinagar'))) ||
-                (props.county && (props.county.includes('Ahmedabad') || props.county.includes('Gandhinagar'))) ||
-                (props.state === 'Gujarat');
-              return inBoundingBox || textMatches;
-            })
-            .map((f) => {
-              const props = f.properties;
-              const name = props.name || props.street || props.district || props.city;
-              const details = [props.street, props.district || props.city, 'Ahmedabad / Gandhinagar']
-                .filter(Boolean)
-                .join(', ');
-              return {
-                name: name || query.trim(),
-                description: details,
-                source: 'photon'
-              };
-            });
-
-          // Merge local and remote avoiding duplicate names
-          const existingNames = new Set(localMatches.map((m) => m.name.toLowerCase()));
-          const combined = [
-            ...localMatches,
-            ...remoteResults.filter((r) => !existingNames.has(r.name.toLowerCase()))
-          ];
-
-          setSuggestions(combined.slice(0, 6));
-        }
+        const results = await searchAhmedabadGandhinagarPlaces(trimmed, controller.signal);
+        setSuggestions(results);
       } catch (err) {
-        console.warn('Photon API fetch error:', err);
+        if (err.name !== 'AbortError') {
+          console.warn('Location search error:', err);
+        }
       } finally {
         setLoading(false);
       }
-    }, 250);
+    }, 280);
 
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (abortRef.current) abortRef.current.abort();
     };
   }, [query]);
 
-  // Click outside to close
   useEffect(() => {
     const handleOutside = (e) => {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
@@ -124,7 +69,10 @@ export default function RoutePointSuggestInput({
   }, []);
 
   const handleSelect = (item) => {
-    onAdd(item.name);
+    if (item.coords) {
+      registerCustomLocationCoords(item.name, { ...item.coords, label: item.description });
+    }
+    onAdd(item.name, item.coords || null);
     setQuery('');
     setIsOpen(false);
   };
@@ -132,7 +80,11 @@ export default function RoutePointSuggestInput({
   const handleFormSubmit = (e) => {
     e?.preventDefault();
     if (!query.trim()) return;
-    onAdd(query.trim());
+    if (suggestions.length > 0 && suggestions[0].name.toLowerCase() === query.trim().toLowerCase()) {
+      handleSelect(suggestions[0]);
+      return;
+    }
+    onAdd(query.trim(), null);
     setQuery('');
     setIsOpen(false);
   };
@@ -165,19 +117,30 @@ export default function RoutePointSuggestInput({
       </form>
 
       {/* Auto-suggest Dropdown */}
-      {isOpen && suggestions.length > 0 && (
+      {isOpen && (suggestions.length > 0 || query.trim().length >= 2) && (
         <div className="absolute z-50 left-0 right-0 mt-1 bg-card border border-border rounded-2xl shadow-xl overflow-hidden animate-fadeIn">
-          <div className="p-1 space-y-0.5 max-h-52 overflow-y-auto custom-scrollbar">
+          <div className="p-1.5 space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar">
+            {query.trim().length >= 2 &&
+              !suggestions.some((s) => s.name.toLowerCase() === query.trim().toLowerCase()) && (
+                <button
+                  type="button"
+                  onClick={() => handleSelect({ name: query.trim(), coords: null })}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-primary/10 text-primary border border-primary/20 hover:bg-primary hover:text-primary-foreground flex items-center justify-between transition-all mb-1"
+                >
+                  <span className="truncate">Use "{query.trim()}"</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary-foreground/20 font-bold shrink-0 ml-2">Custom</span>
+                </button>
+              )}
             {suggestions.map((item, idx) => (
               <button
-                key={idx}
+                key={`${item.name}_${idx}`}
                 type="button"
                 onClick={() => handleSelect(item)}
                 className="w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between hover:bg-secondary transition-colors"
               >
-                <div className="flex items-center gap-2 truncate">
+                <div className="flex items-center gap-2 min-w-0">
                   <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
-                  <div className="truncate">
+                  <div className="min-w-0">
                     <span className="font-bold text-foreground block truncate">
                       {item.name}
                     </span>
@@ -187,7 +150,7 @@ export default function RoutePointSuggestInput({
                   </div>
                 </div>
                 <span className="text-[9px] px-1.5 py-0.5 rounded bg-secondary border border-border text-muted-foreground shrink-0 ml-2 font-semibold">
-                  {item.source === 'local' ? 'Local Area' : 'OSM'}
+                  {item.source === 'local' ? 'Area' : 'Map'}
                 </span>
               </button>
             ))}

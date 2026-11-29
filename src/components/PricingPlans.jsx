@@ -55,9 +55,9 @@ const PLANS = [
 
 export default function PricingPlans() {
   return (
-    <section id="plans" className="py-20 relative">
+    <section id="plans" className="py-10 sm:py-12 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-16">
+        <div className="text-center max-w-3xl mx-auto mb-8 sm:mb-10">
           <span className="px-3.5 py-1 rounded-full bg-secondary text-secondary-foreground text-xs font-bold uppercase tracking-wider border border-border inline-block mb-3">
             Simple Pricing
           </span>
@@ -116,7 +116,7 @@ export default function PricingPlans() {
 
               <Link
                 to="/register"
-                className={`w-full py-3.5 rounded-xl font-bold text-xs sm:text-sm text-center transition-all ${
+                className={`w-full py-3.5 rounded-full font-bold text-xs sm:text-sm text-center transition-all ${
                   plan.highlighted
                     ? 'bg-primary hover:bg-primary-hover text-primary-foreground shadow-glow'
                     : 'bg-secondary hover:bg-secondary/80 text-secondary-foreground border border-border'

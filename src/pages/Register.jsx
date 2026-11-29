@@ -125,102 +125,130 @@ export default function Register() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-      {/* LEFT SIDE: Platform Graphic & Commute Showcase (Desktop) */}
-      <div className="hidden lg:flex lg:col-span-5 xl:col-span-5 bg-gradient-to-b from-secondary/80 via-secondary/40 to-background border-r border-border p-8 xl:p-12 flex-col justify-between relative overflow-hidden">
-        {/* Ambient Glows */}
-        <div className="absolute top-10 left-10 w-72 h-72 bg-primary/15 rounded-full blur-[100px] pointer-events-none"></div>
-        <div className="absolute bottom-10 right-10 w-72 h-72 bg-orange-400/15 rounded-full blur-[100px] pointer-events-none"></div>
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-background text-foreground grid grid-cols-1 lg:grid-cols-12">
+      {/* LEFT SIDE: Scenic Background + Liquid Frosted Glass Commute Showcase (Desktop Sticky) */}
+      <div className="hidden lg:flex lg:col-span-5 xl:col-span-5 lg:h-screen border-r border-white/60 p-6 xl:p-8 flex-col justify-between relative overflow-hidden">
+        {/* Full-Bleed Scenic Background Image */}
+        <img
+          src="/assets/images/hero-commute-bg.jpg"
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover object-center scale-[1.03] select-none pointer-events-none"
+        />
+
+        {/* Atmospheric Overlay & Warm Glows */}
+        <div className="absolute inset-0 bg-gradient-to-b from-white/35 via-amber-950/10 to-white/40 pointer-events-none" />
+        <div className="absolute top-12 left-10 w-72 h-72 bg-primary/25 rounded-full blur-[110px] pointer-events-none" />
+        <div className="absolute bottom-12 right-10 w-72 h-72 bg-amber-300/25 rounded-full blur-[110px] pointer-events-none" />
 
         {/* Top Logo */}
-        <div className="relative z-10">
-          <Link to="/" className="inline-block group">
+        <div className="relative z-10 w-full max-w-lg mx-auto">
+          <Link to="/" className="inline-flex items-center min-h-[48px] px-4 py-2 rounded-2xl liquid-glass-card group">
             <img
               src="/assets/images/routiva-logo-desktop.png"
               alt="Routiva Logo"
-              className="h-9 w-auto object-contain transition-transform group-hover:scale-105"
+              className="h-7 w-auto object-contain transition-transform group-hover:scale-105"
             />
           </Link>
         </div>
 
-        {/* Center Showcase Content */}
-        <div className="my-auto py-8 relative z-10 space-y-6 max-w-lg">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary border border-border text-secondary-foreground text-xs font-bold shadow-sm">
-            <Sparkles className="w-3.5 h-3.5 text-primary" />
-            <span>Recurring Daily-Commute Network</span>
-          </div>
+        {/* Center Liquid Glass Showcase Card */}
+        <div className="my-auto py-4 relative z-10 max-w-lg w-full mx-auto">
+          <div className="liquid-glass rounded-3xl p-6 xl:p-7 space-y-5">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass-card text-foreground text-xs font-bold">
+              <Sparkles className="w-3.5 h-3.5 text-primary" />
+              <span>Recurring Daily-Commute Network</span>
+            </div>
 
-          <h1 className="text-3xl xl:text-4xl font-black text-foreground tracking-tight leading-tight">
-            Same route doesn't mean <br />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-orange-500">
-              same destination.
-            </span>
-          </h1>
-
-          <p className="text-muted-foreground text-sm leading-relaxed font-medium">
-            Routiva pairs vehicle owners with daily commuters traveling along intermediate route points across Ahmedabad & Gandhinagar.
-          </p>
-
-          {/* Floating Route Card */}
-          <div className="bg-card border border-border rounded-2xl p-5 shadow-card space-y-3.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span className="text-xs font-bold text-foreground">Live Route Matcher</span>
-              </div>
-              <span className="text-[11px] font-bold text-primary bg-secondary px-2.5 py-0.5 rounded-full border border-border">
-                98% Route Match
+            <h1 className="text-3xl xl:text-[2.25rem] font-black text-foreground tracking-tight leading-[1.1]">
+              Same route doesn't mean <br />
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary via-orange-600 to-amber-600">
+                same destination.
               </span>
-            </div>
+            </h1>
 
-            {/* Visual Route Track */}
-            <div className="space-y-2 text-xs font-semibold">
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-secondary/50 border border-border">
+            <p className="text-foreground/85 text-sm leading-relaxed font-medium">
+              Routiva pairs vehicle owners with daily commuters traveling along intermediate route points across Ahmedabad & Gandhinagar.
+            </p>
+
+            {/* Frosted Live Route Matcher Card */}
+            <div className="liquid-glass-card rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Car className="w-4 h-4 text-primary" />
-                  <div>
-                    <span className="text-foreground font-bold block">Rider: Nikol → Thaltej</span>
-                    <span className="text-[10px] text-muted-foreground font-medium">Leaves at 8:30 AM • 2 Seats Available</span>
-                  </div>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="text-xs font-bold text-foreground">Live Route Matcher</span>
                 </div>
+                <span className="text-[11px] font-bold text-primary bg-orange-500/10 px-2.5 py-0.5 rounded-full border border-orange-500/20">
+                  98% Route Match
+                </span>
               </div>
 
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-orange-50/60 border border-primary/30">
-                <div className="flex items-center gap-2">
-                  <User className="w-4 h-4 text-primary" />
-                  <div>
-                    <span className="text-foreground font-bold block">Seeker: Nikol → Vijay Cross Rd</span>
-                    <span className="text-[10px] text-primary font-bold">Matches on Intermediate Segment</span>
+              {/* Visual Route Track */}
+              <div className="space-y-2 text-xs font-semibold">
+                <div className="flex items-center justify-between p-2.5 rounded-xl bg-white/70 border border-white/80">
+                  <div className="flex items-center gap-2">
+                    <Car className="w-4 h-4 text-primary shrink-0" />
+                    <div>
+                      <span className="text-foreground font-bold inline-flex items-center gap-1">
+                        <span>Rider: Nikol</span>
+                        <ArrowRight className="w-3 h-3 text-primary" />
+                        <span>Thaltej</span>
+                      </span>
+                      <span className="text-[10px] text-foreground/70 font-medium block">
+                        Leaves at 8:30 AM • 2 Seats Available
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
+
+                <div className="flex items-center justify-between p-2.5 rounded-xl bg-orange-50/85 border border-orange-500/30">
+                  <div className="flex items-center gap-2">
+                    <User className="w-4 h-4 text-primary shrink-0" />
+                    <div>
+                      <span className="text-foreground font-bold inline-flex items-center gap-1">
+                        <span>Seeker: Nikol</span>
+                        <ArrowRight className="w-3 h-3 text-primary" />
+                        <span>Vijay Cross Rd</span>
+                      </span>
+                      <span className="text-[10px] text-primary font-bold block">
+                        Matches on Intermediate Segment
+                      </span>
+                    </div>
+                  </div>
+                  <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Benefit Pills */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-            <div className="flex items-center gap-2.5 p-3 rounded-xl bg-card border border-border text-xs font-semibold text-foreground shadow-sm">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Verified IDs & OTP</span>
-            </div>
-            <div className="flex items-center gap-2.5 p-3 rounded-xl bg-card border border-border text-xs font-semibold text-foreground shadow-sm">
-              <KeyRound className="w-4 h-4 text-primary shrink-0" />
-              <span>Save 60% Monthly Fuel</span>
+            {/* Benefit Pills */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="flex items-center gap-2 p-2.5 rounded-2xl liquid-glass-card text-xs font-semibold text-foreground">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Verified IDs & OTP</span>
+              </div>
+              <div className="flex items-center gap-2 p-2.5 rounded-2xl liquid-glass-card text-xs font-semibold text-foreground">
+                <KeyRound className="w-4 h-4 text-primary shrink-0" />
+                <span>Save 60% Monthly Fuel</span>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Bottom Tagline */}
-        <div className="relative z-10 pt-4 border-t border-border/70 flex items-center justify-between text-xs text-muted-foreground font-medium">
-          <span>Ahmedabad ↔ Gandhinagar Corridor</span>
+        <div className="relative z-10 w-full max-w-lg mx-auto min-h-[48px] px-4 py-2 rounded-2xl liquid-glass-card flex items-center justify-between text-xs text-foreground font-semibold">
+          <span className="inline-flex items-center gap-1.5">
+            <span>Ahmedabad</span>
+            <ArrowRight className="w-3 h-3 text-primary" />
+            <span>Gandhinagar Corridor</span>
+          </span>
           <span className="text-primary font-bold">Routiva Community</span>
         </div>
       </div>
 
-      {/* RIGHT SIDE: Auth Form */}
-      <div className="col-span-12 lg:col-span-7 xl:col-span-7 flex flex-col justify-center items-center px-4 sm:px-8 xl:px-16 py-10 sm:py-14 relative overflow-y-auto">
-        <div className="w-full max-w-xl">
+      {/* RIGHT SIDE: Auth Form (Independently Scrollable) */}
+      <div className="col-span-12 lg:col-span-7 xl:col-span-7 lg:h-screen lg:overflow-y-auto px-4 sm:px-8 xl:px-16 py-8 sm:py-10 relative">
+        <div className="min-h-full flex flex-col justify-center items-center">
+          <div className="w-full max-w-xl">
           {/* Mobile Logo View */}
           <div className="lg:hidden text-center mb-6">
             <Link to="/" className="inline-block group">
@@ -410,7 +438,7 @@ export default function Register() {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground font-bold text-xs shadow-glow flex items-center justify-center gap-2 transition-all mt-4 disabled:opacity-50"
+                  className="w-full py-3.5 rounded-full bg-primary hover:bg-primary-hover text-primary-foreground font-bold text-xs sm:text-sm shadow-glow flex items-center justify-center gap-2 transition-all mt-4 disabled:opacity-50"
                 >
                   <KeyRound className="w-4 h-4" />
                   {loading ? 'Sending Verification OTP...' : 'Continue to Email OTP Verification'}
@@ -445,7 +473,7 @@ export default function Register() {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3.5 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground font-bold text-xs shadow-glow flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                  className="w-full py-3.5 rounded-full bg-primary hover:bg-primary-hover text-primary-foreground font-bold text-xs sm:text-sm shadow-glow flex items-center justify-center gap-2 transition-all disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   {loading ? 'Verifying Code...' : 'Verify OTP & Activate Account'}
@@ -482,6 +510,7 @@ export default function Register() {
                 </Link>
               </div>
             )}
+          </div>
           </div>
         </div>
       </div>

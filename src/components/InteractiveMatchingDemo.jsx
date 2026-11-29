@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  Sparkles, 
-  MapPin, 
-  Clock, 
+import {
+  Sparkles,
+  MapPin,
+  Clock,
   ChevronRight,
   Car,
   User,
-  CheckCircle2
+  CheckCircle2,
+  ArrowRight
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -95,9 +96,9 @@ export default function InteractiveMatchingDemo() {
   };
 
   return (
-    <section id="interactive-demo" className="py-20 relative bg-secondary/30 border-t border-b border-border">
+    <section id="interactive-demo" className="py-10 sm:py-12 relative bg-secondary/30 border-t border-b border-border">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="text-center max-w-2xl mx-auto mb-12">
+        <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-10">
           <span className="px-3 py-1 rounded-full bg-secondary text-secondary-foreground text-xs font-bold uppercase tracking-wider border border-border inline-block mb-3">
             Interactive Product Sandbox
           </span>
@@ -111,18 +112,18 @@ export default function InteractiveMatchingDemo() {
         </div>
 
         {/* Dual Panels: Rider vs Seeker */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {/* Left Panel: Rider Profile & Route */}
-          <div className="lg:col-span-5 bg-card border border-border rounded-3xl p-6 relative overflow-hidden shadow-sm">
-            <div className="flex items-center justify-between pb-4 border-b border-border">
+          <div className="lg:col-span-5 bg-card border border-border/80 rounded-3xl p-6 relative overflow-hidden shadow-card h-full flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-border shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-secondary text-primary flex items-center justify-center font-bold">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500/15 to-secondary text-primary flex items-center justify-center font-bold border border-orange-500/20">
                   <Car className="w-5 h-5 text-primary" />
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                     {SAMPLE_RIDER.name}
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-secondary text-secondary-foreground font-semibold">
+                    <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-orange-500/10 text-primary font-semibold border border-orange-500/20">
                       Rider
                     </span>
                   </h3>
@@ -136,36 +137,36 @@ export default function InteractiveMatchingDemo() {
             </div>
 
             {/* Rider Full Sequence */}
-            <div className="mt-5 space-y-3">
-              <div className="flex items-center justify-between text-xs">
+            <div className="mt-5 space-y-3 flex-1 flex flex-col">
+              <div className="flex items-center justify-between text-xs shrink-0">
                 <span className="font-semibold text-muted-foreground">Rider Schedule:</span>
                 <span className="text-foreground font-bold flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5 text-primary" /> 8:30 AM Departure
                 </span>
               </div>
 
-              <div className="bg-secondary/40 rounded-2xl p-4 border border-border">
+              <div className="bg-secondary/40 rounded-2xl p-4 border border-border flex-1 flex flex-col justify-center">
                 <div className="text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">
                   Full Defined Route:
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium">
-                  <span className="px-2 py-1 rounded-lg bg-primary text-primary-foreground font-bold shadow-sm">
+                  <span className="px-3 py-1 rounded-full bg-primary text-primary-foreground font-bold shadow-sm">
                     Nikol (Start)
                   </span>
-                  <span className="text-muted-foreground">→</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-muted-foreground" />
                   {SAMPLE_RIDER.routeStops.map((stop) => (
                     <React.Fragment key={stop}>
-                      <span className={`px-2 py-1 rounded-lg border ${
-                        stop === seekerDrop 
-                          ? 'bg-primary/20 text-foreground border-primary font-bold ring-2 ring-primary/20' 
+                      <span className={`px-3 py-1 rounded-full border ${
+                        stop === seekerDrop
+                          ? 'bg-orange-500/15 text-foreground border-primary font-bold ring-2 ring-orange-500/20'
                           : 'bg-card text-foreground border-border'
                       }`}>
                         {stop}
                       </span>
-                      <span className="text-muted-foreground">→</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-muted-foreground" />
                     </React.Fragment>
                   ))}
-                  <span className="px-2 py-1 rounded-lg bg-card text-foreground border border-border font-bold">
+                  <span className="px-3 py-1 rounded-full bg-card text-foreground border border-border font-bold">
                     Thaltej (End)
                   </span>
                 </div>
@@ -174,10 +175,10 @@ export default function InteractiveMatchingDemo() {
           </div>
 
           {/* Middle / Right Panel: Seeker Input & Live Match Result */}
-          <div className="lg:col-span-7 bg-card border border-border rounded-3xl p-6 shadow-glow relative">
+          <div className="lg:col-span-7 bg-card border border-border/80 rounded-3xl p-6 shadow-glow relative h-full flex flex-col justify-between">
             <div className="flex items-center justify-between pb-4 border-b border-border">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-secondary text-primary flex items-center justify-center font-bold">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500/15 to-secondary text-primary flex items-center justify-center font-bold border border-orange-500/20">
                   <User className="w-5 h-5 text-primary" />
                 </div>
                 <div>
@@ -185,7 +186,7 @@ export default function InteractiveMatchingDemo() {
                   <p className="text-xs text-muted-foreground">Configure pickup, drop & departure time</p>
                 </div>
               </div>
-              <span className="text-xs text-primary font-bold bg-secondary px-2.5 py-1 rounded-lg border border-border">
+              <span className="text-xs text-primary font-bold bg-orange-500/10 px-3 py-1 rounded-full border border-orange-500/20">
                 Customizable Sandbox
               </span>
             </div>
@@ -249,7 +250,7 @@ export default function InteractiveMatchingDemo() {
             <button
               onClick={handleRunMatch}
               disabled={isMatching}
-              className="w-full py-3 rounded-2xl bg-primary hover:bg-primary-hover text-primary-foreground font-bold text-sm shadow-glow flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+              className="w-full py-3.5 rounded-full bg-primary hover:bg-primary-hover text-primary-foreground font-bold text-sm shadow-glow flex items-center justify-center gap-2 transition-all disabled:opacity-50"
             >
               <Sparkles className="w-4 h-4" />
               {isMatching ? 'Running Route Matching Algorithm...' : 'Find My Match Now'}

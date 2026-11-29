@@ -180,7 +180,11 @@ export default function MatchResultCard({ match }) {
           <div className="pt-2 border-t border-border flex items-center justify-between">
             <span className="text-muted-foreground font-semibold">Contribution:</span>
             <span className="font-bold text-emerald-600">
-              ₹{candidateCommute.contribution_amount || 50} / day
+              {candidateCommute.contribution_type === 'free' || Number(candidateCommute.contribution_amount) === 0
+                ? 'Free Ride (₹0/day)'
+                : candidateCommute.contribution_type === 'fixed_daily'
+                ? `₹${candidateCommute.contribution_amount} / day (Fixed)`
+                : `₹${candidateCommute.contribution_amount ?? 50} / day (Petrol Split)`}
             </span>
           </div>
         </div>

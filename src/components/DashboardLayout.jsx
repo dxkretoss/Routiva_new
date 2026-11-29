@@ -27,7 +27,7 @@ export default function DashboardLayout({ children, title, subtitle }) {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [showNotificationMenu, setShowNotificationMenu] = useState(false);
   const { user, profile, role, logout } = useAuth();
-  const { matches, connections, activeCommute } = useCommute();
+  const { commutes, matches, connections, activeCommute } = useCommute();
   const { notifications, unreadCount } = useNotifications();
   const navigate = useNavigate();
   const location = useLocation();
@@ -62,6 +62,12 @@ export default function DashboardLayout({ children, title, subtitle }) {
       badgeColor: 'bg-orange-500 text-white animate-pulse'
     },
     {
+      name: 'My Commutes',
+      path: '/commutes',
+      icon: Route,
+      badge: commutes?.length > 0 ? `${commutes.length}` : null
+    },
+    {
       name: 'Create Commute',
       path: '/create-commute',
       icon: PlusCircle,
@@ -82,11 +88,11 @@ export default function DashboardLayout({ children, title, subtitle }) {
   ];
 
   const SidebarContent = () => (
-    <div className="flex flex-col h-full justify-between p-4 sm:p-5 select-none">
+    <div className="flex flex-col h-full justify-between px-2.5 py-3.5 sm:px-3 sm:py-4 select-none">
       {/* Top Part: Logo & Main Menu */}
-      <div className="space-y-6">
+      <div className="space-y-4">
         {/* Brand Logo */}
-        <div className="flex items-center justify-between px-2 pt-1 pb-2 border-b border-border">
+        <div className="flex items-center justify-between px-2 pb-3 border-b border-border">
           <Link to="/dashboard" className="inline-block group">
             <img
               src="/assets/images/routiva-logo-desktop.png"
@@ -97,8 +103,8 @@ export default function DashboardLayout({ children, title, subtitle }) {
         </div>
 
         {/* Navigation Links */}
-        <nav className="space-y-1.5">
-          <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80">
+        <nav className="space-y-1">
+          <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80">
             Main Menu
           </div>
           {navItems.map((item) => {
@@ -109,13 +115,13 @@ export default function DashboardLayout({ children, title, subtitle }) {
                 key={item.name}
                 to={item.path}
                 onClick={() => setIsMobileOpen(false)}
-                className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all ${isActive
+                className={`flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-bold transition-all ${isActive
                   ? 'bg-primary text-primary-foreground shadow-glow'
                   : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground'
                   }`}
               >
-                <div className="flex items-center gap-3">
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-primary-foreground' : 'text-primary'}`} />
+                <div className="flex items-center gap-2.5">
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-primary-foreground' : 'text-primary'}`} />
                   <span>{item.name}</span>
                 </div>
                 {item.badge && (
@@ -133,13 +139,13 @@ export default function DashboardLayout({ children, title, subtitle }) {
       </div>
 
       {/* Bottom Part: Logout */}
-      <div className="pt-4 border-t border-border/80">
+      <div className="pt-3 border-t border-border/80">
         <button
           type="button"
           onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-all"
+          className="w-full flex items-center justify-start gap-2.5 px-2.5 py-2.5 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-all"
         >
-          <LogOut className="w-4 h-4" />
+          <LogOut className="w-4 h-4 shrink-0" />
           <span>Log Out</span>
         </button>
       </div>
@@ -149,7 +155,7 @@ export default function DashboardLayout({ children, title, subtitle }) {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
       {/* DESKTOP STICKY SIDEBAR */}
-      <aside className="hidden md:flex flex-col w-64 bg-card border-r border-border sticky top-0 h-screen shrink-0 overflow-y-auto custom-scrollbar z-30">
+      <aside className="hidden md:flex flex-col w-56 lg:w-60 bg-card border-r border-border sticky top-0 h-screen shrink-0 overflow-y-auto custom-scrollbar z-30">
         <SidebarContent />
       </aside>
 

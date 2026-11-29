@@ -29,50 +29,70 @@ export default function Navbar() {
 
   const isAuthPage = location.pathname.startsWith('/login') ||
     location.pathname.startsWith('/register') ||
+    location.pathname.startsWith('/forgot-password') ||
     location.pathname.startsWith('/onboarding');
 
   return (
-    <header
-      className={`fixed top-0 left-0 right-0 z-40 transition-all duration-300 ${scrolled
-          ? 'bg-background/95 backdrop-blur-md border-b border-border py-3.5 shadow-sm'
-          : 'bg-background/80 backdrop-blur-sm py-4 sm:py-5 border-b border-border/40'
+    <header className="fixed top-3 left-0 right-0 z-40 px-4 sm:px-6 lg:px-8 pointer-events-none">
+      <div
+        className={`max-w-7xl mx-auto pointer-events-auto rounded-2xl backdrop-blur-2xl backdrop-saturate-150 px-4 sm:px-5 py-2.5 transition-all duration-300 ${
+          scrolled
+            ? 'bg-[#fffaf2]/90 border border-border shadow-[0_14px_34px_-8px_rgba(32,18,6,0.18),inset_0_1px_0_0_rgba(255,255,255,0.95)]'
+            : 'bg-white/65 border border-white/80 shadow-[0_10px_30px_-8px_rgba(32,18,6,0.14),inset_0_1px_0_0_rgba(255,255,255,0.9)]'
         }`}
-    >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      >
         <div className="flex items-center justify-between gap-4">
           {/* Logo */}
           <Link to="/" className="flex items-center shrink-0 group">
             <img
               src="/assets/images/routiva-logo-desktop.png"
               alt="Routiva Logo"
-              className="h-8 md:h-9 w-auto object-contain hidden sm:block transition-transform group-hover:scale-105"
+              className="h-7 md:h-8 w-auto object-contain hidden sm:block transition-transform group-hover:scale-105"
             />
             <img
               src="/assets/images/routiva-logo-mobile.png"
               alt="Routiva Logo"
-              className="h-8 w-auto object-contain sm:hidden transition-transform group-hover:scale-105"
+              className="h-7 w-auto object-contain sm:hidden transition-transform group-hover:scale-105"
             />
           </Link>
 
           {/* Desktop Navigation */}
           {!isAuthPage && (
-            <nav className="hidden lg:flex items-center gap-5 xl:gap-7 text-[13px] xl:text-sm font-semibold text-muted-foreground whitespace-nowrap">
-              <a href="/#how-it-works" className="hover:text-foreground transition-colors">How It Works</a>
-              <a href="/#full-route" className="hover:text-primary transition-colors flex items-center gap-1.5">
+            <nav className="hidden lg:flex items-center gap-1.5 text-[13px] xl:text-sm font-semibold text-foreground whitespace-nowrap">
+              <a
+                href="/#how-it-works"
+                className="px-3.5 py-1.5 rounded-full hover:bg-white/80 hover:text-primary transition-all"
+              >
+                How It Works
+              </a>
+              <a
+                href="/#full-route"
+                className="px-3.5 py-1.5 rounded-full hover:bg-white/80 hover:text-primary transition-all"
+              >
                 Route Points
               </a>
-              <a href="/#riders" className="hover:text-foreground transition-colors">For Riders</a>
-              <a href="/#seekers" className="hover:text-foreground transition-colors">For Seekers</a>
+              <a
+                href="/#plans"
+                className="px-3.5 py-1.5 rounded-full hover:bg-white/80 hover:text-primary transition-all"
+              >
+                Plans
+              </a>
+              <a
+                href="/#faq"
+                className="px-3.5 py-1.5 rounded-full hover:bg-white/80 hover:text-primary transition-all"
+              >
+                FAQs
+              </a>
             </nav>
           )}
 
           {/* Action CTAs */}
-          <div className="hidden md:flex items-center gap-2.5 shrink-0">
+          <div className="hidden md:flex items-center gap-2 shrink-0">
             {isAuthenticated ? (
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <Link
                   to="/dashboard"
-                  className="px-4 py-2 text-xs xl:text-sm font-bold text-primary-foreground bg-primary hover:bg-primary-hover rounded-xl shadow-glow transition-all flex items-center gap-1.5 whitespace-nowrap"
+                  className="px-4 py-2 text-xs xl:text-sm font-bold text-primary-foreground bg-primary hover:bg-primary-hover rounded-full shadow-glow transition-all flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <Route className="w-4 h-4" />
                   Go to Dashboard
@@ -80,11 +100,11 @@ export default function Navbar() {
 
                 <Link
                   to="/profile"
-                  className="w-9 h-9 rounded-xl bg-card border border-border hover:border-primary p-0.5 flex items-center justify-center overflow-hidden transition-all shadow-sm"
+                  className="w-9 h-9 rounded-full bg-white/80 border border-border hover:border-primary p-0.5 flex items-center justify-center overflow-hidden transition-all shadow-sm"
                   title="My Profile"
                 >
                   {profile?.avatar_url ? (
-                    <img src={profile.avatar_url} alt="Profile" className="w-full h-full object-cover rounded-lg" />
+                    <img src={profile.avatar_url} alt="Profile" className="w-full h-full object-cover rounded-full" />
                   ) : (
                     <User className="w-4 h-4 text-foreground" />
                   )}
@@ -92,24 +112,24 @@ export default function Navbar() {
 
                 <button
                   onClick={logoutUser}
-                  className="p-2 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all"
+                  className="w-9 h-9 rounded-full text-foreground/75 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-all"
                   title="Logout"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <Link
                   to="/login"
-                  className="px-3.5 py-2 text-xs xl:text-sm font-bold text-foreground hover:text-primary transition-all whitespace-nowrap"
+                  className="px-4 py-2 rounded-full text-xs xl:text-sm font-bold text-foreground hover:bg-white/80 hover:text-primary transition-all whitespace-nowrap"
                 >
                   Log In
                 </Link>
 
                 <Link
                   to="/register"
-                  className="px-4 py-2 text-xs xl:text-sm font-bold text-primary-foreground bg-primary hover:bg-primary-hover rounded-xl shadow-glow transition-all flex items-center gap-1 whitespace-nowrap"
+                  className="px-5 py-2 text-xs xl:text-sm font-bold text-primary-foreground bg-primary hover:bg-primary-hover rounded-full shadow-glow transition-all flex items-center gap-1 whitespace-nowrap"
                 >
                   Get Started
                   <ChevronRight className="w-4 h-4" />
@@ -159,18 +179,18 @@ export default function Navbar() {
               <span className="text-xs px-2 py-0.5 rounded bg-secondary text-secondary-foreground font-bold">Unique</span>
             </a>
             <a
-              href="/#riders"
+              href="/#plans"
               onClick={() => setMobileMenuOpen(false)}
               className="px-3 py-2 rounded-lg hover:bg-secondary"
             >
-              For Riders
+              Plans
             </a>
             <a
-              href="/#seekers"
+              href="/#faq"
               onClick={() => setMobileMenuOpen(false)}
               className="px-3 py-2 rounded-lg hover:bg-secondary"
             >
-              For Seekers
+              FAQs
             </a>
           </nav>
 

@@ -156,59 +156,64 @@ serve(async (req) => {
       const riderCommute = myCommute.commute_type === "rider" ? myCommute : candidate;
       const seekerCommute = myCommute.commute_type === "seeker" ? myCommute : candidate;
 
+      const riderRouteLen = (riderCommute.route_points || []).length;
       const riderPoints = [
-        { name: riderCommute.start_location, lat: Number(riderCommute.start_lat), lng: Number(riderCommute.start_lng), seq: 0 },
+        { name: riderCommute.start_location, lat: Number(riderCommute.start_lat), lng: Number(riderCommute.start_lng), seq: 0, isPreferred: false },
         ...(riderCommute.route_points || [])
           .sort((a: any, b: any) => (a.sequence_order || 0) - (b.sequence_order || 0))
-          .map((p: any, idx: number) => ({ name: p.name, lat: Number(p.latitude || p.lat), lng: Number(p.longitude || p.lng), seq: idx + 1 })),
-        { name: riderCommute.destination_location, lat: Number(riderCommute.destination_lat), lng: Number(riderCommute.destination_lng), seq: 999 },
+          .map((p: any, idx: number) => ({ name: p.name, lat: Number(p.latitude || p.lat), lng: Number(p.longitude || p.lng), seq: idx + 1, isPreferred: false })),
+        { name: riderCommute.destination_location, lat: Number(riderCommute.destination_lat), lng: Number(riderCommute.destination_lng), seq: riderRouteLen + 1, isPreferred: false },
       ];
 
-      let bestPickupPoint = null;
+      const riderPrefPickups = (riderCommute.preferred_route_points || [])
+        .filter((p: any) => p.point_type === "pickup")
+        .map((p: any) => ({ name: p.name, lat: Number(p.latitude ?? p.lat), lng: Number(p.longitude ?? p.lng), seq: 0.5, isPreferred: true }));
+
+      const riderPrefDrops = (riderCommute.preferred_route_points || [])
+        .filter((p: any) => p.point_type === "drop")
+        .map((p: any) => ({ name: p.name, lat: Number(p.latitude ?? p.lat), lng: Number(p.longitude ?? p.lng), seq: riderRouteLen + 0.5, isPreferred: true }));
+
+      const seekerPickupCandidates = [
+        { name: seekerCommute.start_location, lat: Number(seekerCommute.start_lat), lng: Number(seekerCommute.start_lng), isPreferred: false },
+        ...(seekerCommute.preferred_route_points || [])
+          .filter((p: any) => p.point_type === "pickup")
+          .map((p: any) => ({ name: p.name, lat: Number(p.latitude ?? p.lat), lng: Number(p.longitude ?? p.lng), isPreferred: true })),
+      ];
+
+      const seekerDropCandidates = [
+        { name: seekerCommute.destination_location, lat: Number(seekerCommute.destination_lat), lng: Number(seekerCommute.destination_lng), isPreferred: false },
+        ...(seekerCommute.preferred_route_points || [])
+          .filter((p: any) => p.point_type === "drop")
+          .map((p: any) => ({ name: p.name, lat: Number(p.latitude ?? p.lat), lng: Number(p.longitude ?? p.lng), isPreferred: true })),
+      ];
+
+      let bestPickupPoint: any = null;
       let minPickupDist = Infinity;
-      for (const rp of riderPoints) {
-        const d = calculateHaversineKm(rp.lat, rp.lng, Number(seekerCommute.start_lat), Number(seekerCommute.start_lng));
-        if (d < minPickupDist) {
-          minPickupDist = d;
-          bestPickupPoint = rp;
+      let matchedByFavPickup = false;
+      for (const rp of [...riderPoints, ...riderPrefPickups]) {
+        for (const sp of seekerPickupCandidates) {
+          const sameName = rp.name && sp.name && rp.name.trim().toLowerCase() === sp.name.trim().toLowerCase();
+          const d = sameName ? 0 : calculateHaversineKm(rp.lat, rp.lng, sp.lat, sp.lng);
+          if (d < minPickupDist) {
+            minPickupDist = d;
+            matchedByFavPickup = Boolean(rp.isPreferred || sp.isPreferred);
+            bestPickupPoint = { ...rp, name: rp.isPreferred ? rp.name : sp.isPreferred ? sp.name : rp.name };
+          }
         }
       }
 
-      const preferredPickups = (riderCommute.preferred_route_points || []).filter((p: any) => p.point_type === "pickup");
-      for (const pref of preferredPickups) {
-        const d = calculateHaversineKm(
-          Number(pref.latitude || pref.lat),
-          Number(pref.longitude || pref.lng),
-          Number(seekerCommute.start_lat),
-          Number(seekerCommute.start_lng)
-        );
-        if (d < minPickupDist) {
-          minPickupDist = d;
-          bestPickupPoint = { name: pref.name, lat: Number(pref.latitude || pref.lat), lng: Number(pref.longitude || pref.lng), seq: 50 };
-        }
-      }
-
-      let bestDropPoint = null;
+      let bestDropPoint: any = null;
       let minDropDist = Infinity;
-      for (const rp of riderPoints) {
-        const d = calculateHaversineKm(rp.lat, rp.lng, Number(seekerCommute.destination_lat), Number(seekerCommute.destination_lng));
-        if (d < minDropDist) {
-          minDropDist = d;
-          bestDropPoint = rp;
-        }
-      }
-
-      const preferredDrops = (riderCommute.preferred_route_points || []).filter((p: any) => p.point_type === "drop");
-      for (const pref of preferredDrops) {
-        const d = calculateHaversineKm(
-          Number(pref.latitude || pref.lat),
-          Number(pref.longitude || pref.lng),
-          Number(seekerCommute.destination_lat),
-          Number(seekerCommute.destination_lng)
-        );
-        if (d < minDropDist) {
-          minDropDist = d;
-          bestDropPoint = { name: pref.name, lat: Number(pref.latitude || pref.lat), lng: Number(pref.longitude || pref.lng), seq: 60 };
+      let matchedByFavDrop = false;
+      for (const rp of [...riderPoints, ...riderPrefDrops]) {
+        for (const sp of seekerDropCandidates) {
+          const sameName = rp.name && sp.name && rp.name.trim().toLowerCase() === sp.name.trim().toLowerCase();
+          const d = sameName ? 0 : calculateHaversineKm(rp.lat, rp.lng, sp.lat, sp.lng);
+          if (d < minDropDist) {
+            minDropDist = d;
+            matchedByFavDrop = Boolean(rp.isPreferred || sp.isPreferred);
+            bestDropPoint = { ...rp, name: rp.isPreferred ? rp.name : sp.isPreferred ? sp.name : rp.name };
+          }
         }
       }
 
@@ -219,7 +224,7 @@ serve(async (req) => {
         continue;
       }
 
-      if (bestPickupPoint && bestDropPoint && bestPickupPoint.seq >= bestDropPoint.seq && bestPickupPoint.seq !== 50 && bestDropPoint.seq !== 60) {
+      if (bestPickupPoint && bestDropPoint && bestPickupPoint.seq >= bestDropPoint.seq) {
         continue;
       }
 
@@ -227,9 +232,11 @@ serve(async (req) => {
       const timeScore = Math.max(0, 100 - (timeDiff / maxFlex) * 30);
       const daysScore = (sharedDays.length / (myCommute.days || []).length) * 100;
       const overallScore = Math.min(99, Math.round(distScore * 0.45 + timeScore * 0.35 + daysScore * 0.20));
+      const favNote = matchedByFavPickup || matchedByFavDrop ? " using your saved favourite pickup/drop areas" : "";
 
       matches.push({
         candidate_commute_id: candidate.id,
+        candidateCommute: candidate,
         user_id: candidate.user_id,
         commute_type: candidate.commute_type,
         start_location: candidate.start_location,
@@ -239,12 +246,24 @@ serve(async (req) => {
         contribution_amount: candidate.contribution_amount,
         available_seats: candidate.available_seats,
         match_score: overallScore,
+        matchScore: overallScore,
         pickup_point: bestPickupPoint?.name || candidate.start_location,
         drop_point: bestDropPoint?.name || candidate.destination_location,
         pickup_distance_km: Math.round(minPickupDist * 10) / 10,
         drop_distance_km: Math.round(minDropDist * 10) / 10,
         time_difference_minutes: timeDiff,
         shared_days: sharedDays,
+        scoreBreakdown: {
+          routeCompatibility: minPickupDist < 1.0 && minDropDist < 1.0 ? "Excellent" : "Good",
+          pickupDistanceKm: Math.round(minPickupDist * 10) / 10,
+          dropDistanceKm: Math.round(minDropDist * 10) / 10,
+          pickupPointName: bestPickupPoint?.name || candidate.start_location,
+          dropPointName: bestDropPoint?.name || candidate.destination_location,
+          matchedByFavoriteLocation: matchedByFavPickup || matchedByFavDrop,
+          timeDeltaMinutes: timeDiff,
+          sharedDaysCount: sharedDays.length,
+        },
+        explanation: `Matched because your journey overlaps the Rider's route${favNote}.`,
         profile: candProfile,
         vehicle: candVehicle,
       });

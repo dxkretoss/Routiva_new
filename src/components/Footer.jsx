@@ -30,8 +30,6 @@ export default function Footer() {
             <ul className="space-y-2 font-medium">
               <li><a href="/#how-it-works" className="hover:text-foreground transition-colors">How it works</a></li>
               <li><a href="/#full-route" className="hover:text-foreground transition-colors">Route points</a></li>
-              <li><a href="/#riders" className="hover:text-foreground transition-colors">For Riders</a></li>
-              <li><a href="/#seekers" className="hover:text-foreground transition-colors">For Seekers</a></li>
               <li><a href="/#plans" className="hover:text-foreground transition-colors">Plans</a></li>
               <li><a href="/#faq" className="hover:text-foreground transition-colors">FAQs</a></li>
             </ul>

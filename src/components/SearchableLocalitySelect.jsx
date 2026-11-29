@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MapPin, Search, ChevronDown, Check, X } from 'lucide-react';
+import { MapPin, Search, ChevronDown, Check, X, Loader2 } from 'lucide-react';
+import { registerCustomLocationCoords } from '../lib/geoUtils';
+import { searchAhmedabadGandhinagarPlaces } from '../lib/locationSearch';
 
 export const ALL_LOCALITIES = [
   // Ahmedabad - West & Central
@@ -93,8 +95,12 @@ export default function SearchableLocalitySelect({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [remoteMatches, setRemoteMatches] = useState([]);
+  const [searching, setSearching] = useState(false);
   const containerRef = useRef(null);
   const searchInputRef = useRef(null);
+  const debounceRef = useRef(null);
+  const abortRef = useRef(null);
 
   // Filter localities based on search query
   const filtered = ALL_LOCALITIES.filter((loc) =>
@@ -103,10 +109,44 @@ export default function SearchableLocalitySelect({
     loc.city.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setRemoteMatches([]);
+      setSearching(false);
+      return;
+    }
+
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (abortRef.current) abortRef.current.abort();
+
+    debounceRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      try {
+        setSearching(true);
+        const results = await searchAhmedabadGandhinagarPlaces(trimmed, controller.signal);
+        const localNames = new Set(ALL_LOCALITIES.map((l) => l.name.toLowerCase()));
+        setRemoteMatches(results.filter((r) => !localNames.has(r.name.toLowerCase())));
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          console.warn('Locality search error:', err);
+        }
+      } finally {
+        setSearching(false);
+      }
+    }, 280);
+
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      if (abortRef.current) abortRef.current.abort();
+    };
+  }, [searchQuery]);
+
   // Group filtered by region/city
-  const isExactMatch = ALL_LOCALITIES.some(
-    (l) => l.name.toLowerCase() === searchQuery.trim().toLowerCase()
-  );
+  const isExactMatch =
+    ALL_LOCALITIES.some((l) => l.name.toLowerCase() === searchQuery.trim().toLowerCase()) ||
+    remoteMatches.some((r) => r.name.toLowerCase() === searchQuery.trim().toLowerCase());
 
   // Close on outside click
   useEffect(() => {
@@ -169,12 +209,14 @@ export default function SearchableLocalitySelect({
               <input
                 ref={searchInputRef}
                 type="text"
-                placeholder="Search area (e.g. Nikol, Thaltej, Kudasan)..."
+                placeholder="Search area, society, street (e.g. Nikol, Sadgurupark)..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-card border border-border rounded-xl pl-8 pr-8 py-2 text-xs font-bold text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary"
               />
-              {searchQuery && (
+              {searching ? (
+                <Loader2 className="w-3 h-3 text-primary absolute right-2.5 top-1/2 -translate-y-1/2 animate-spin" />
+              ) : searchQuery ? (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
@@ -182,7 +224,7 @@ export default function SearchableLocalitySelect({
                 >
                   <X className="w-3 h-3" />
                 </button>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -229,6 +271,37 @@ export default function SearchableLocalitySelect({
                 );
               })
             )}
+
+            {remoteMatches.map((loc, idx) => {
+              const isSelected = value === loc.name;
+              return (
+                <button
+                  key={`remote_${loc.name}_${idx}`}
+                  type="button"
+                  onClick={() => {
+                    if (loc.coords) {
+                      registerCustomLocationCoords(loc.name, { ...loc.coords, label: loc.description });
+                    }
+                    handleSelect(loc.name);
+                  }}
+                  className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between transition-all ${
+                    isSelected
+                      ? 'bg-primary text-primary-foreground font-bold shadow-sm'
+                      : 'hover:bg-secondary text-foreground font-semibold'
+                  }`}
+                >
+                  <div className="min-w-0 pr-2">
+                    <span className="block truncate">{loc.name}</span>
+                    <span className={`block text-[10px] font-medium truncate ${isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
+                      {loc.description}
+                    </span>
+                  </div>
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-secondary border border-border text-muted-foreground shrink-0 font-semibold">
+                    Map
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

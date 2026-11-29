@@ -1,0 +1,27 @@
+---
+description: Enforce zero emojis in UI and always use Lucide React icons across Routiva
+globs: src/**/*.{js,jsx,html,css}
+alwaysApply: true
+---
+
+# No Emojis — Use Lucide React Icons Only
+
+Never add emoji characters or Unicode pictographs (such as car, pedestrian, sparkles, checkmark, or cross symbols) anywhere in UI components, badges, labels, buttons, dropdowns, modals, or notifications.
+
+## Required Practice
+
+- Always import SVG icons from `lucide-react` (`Car`, `User`, `MapPin`, `Navigation`, `Check`, `X`, `Sparkles`, `ShieldCheck`, `AlertCircle`, etc.).
+- For brand assets, use only official files in `public/assets/images/` (`routiva-logo-desktop.png`, `routiva-logo-mobile.png`, `favicon.png`).
+
+## Example
+
+```jsx
+// Bad: uses emoji or Unicode icon glyphs
+<span>{isRider ? 'Vehicle Owner' : 'Seeker'}</span> // Never prefix with emoji glyphs
+
+// Good: uses Lucide React SVG icons
+<span className="inline-flex items-center gap-1.5">
+  {isRider ? <Car className="w-3.5 h-3.5 text-primary" /> : <User className="w-3.5 h-3.5 text-primary" />}
+  <span>{isRider ? 'Vehicle Owner' : 'Seeker'}</span>
+</span>
+```

@@ -6,8 +6,6 @@ import DifferentSection from '../components/DifferentSection';
 import HowItWorks from '../components/HowItWorks';
 import FullRouteSection from '../components/FullRouteSection';
 import PreferredLocationsSection from '../components/PreferredLocationsSection';
-import RiderSection from '../components/RiderSection';
-import SeekerSection from '../components/SeekerSection';
 import InteractiveMatchingDemo from '../components/InteractiveMatchingDemo';
 import PricingPlans from '../components/PricingPlans';
 import TrustSafety from '../components/TrustSafety';
@@ -26,8 +24,6 @@ export default function LandingPage() {
         <HowItWorks />
         <FullRouteSection />
         <PreferredLocationsSection />
-        <RiderSection />
-        <SeekerSection />
         <InteractiveMatchingDemo />
         <PricingPlans />
         <TrustSafety />

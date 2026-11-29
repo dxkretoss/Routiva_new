@@ -1,0 +1,14 @@
+---
+description: Require reading and following docs/AI_RULES.md before any implementation in Routiva
+alwaysApply: true
+---
+
+# Mandatory AI Rules (`docs/AI_RULES.md`)
+
+Before implementing any feature, component, page, Edge Function, or database change:
+
+1. Read and follow `docs/AI_RULES.md` and `docs/restriction.md`.
+2. Inspect existing files and reuse existing components, utilities, hooks, and `invokeEdgeFunction()` before making changes.
+3. Validate inputs on both client and server, verify session tokens server-side in Edge Functions, hash passwords with bcrypt, and never expose secrets or sensitive DB fields.
+4. Keep all UI responsive across mobile, tablet, and desktop, and use only `lucide-react` SVG icons (never emojis or Unicode text icon glyphs).
+5. Run build/runtime checks after edits and summarize affected files, SQL/Edge Function requirements, and verified checks.

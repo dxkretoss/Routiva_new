@@ -8,9 +8,11 @@ import { CommuteProvider } from './context/CommuteContext';
 import LandingPage from './pages/LandingPage';
 import Register from './pages/Register';
 import Login from './pages/Login';
+import ForgotPassword from './pages/ForgotPassword';
 import Onboarding from './pages/Onboarding';
 import Dashboard from './pages/Dashboard';
 import CreateCommute from './pages/CreateCommute';
+import MyCommutesPage from './pages/MyCommutesPage';
 import MatchesPage from './pages/MatchesPage';
 import ConnectionsPage from './pages/ConnectionsPage';
 import ProfilePage from './pages/ProfilePage';
@@ -31,6 +33,7 @@ export default function App() {
               <Route path="/" element={<LandingPage />} />
               <Route path="/register" element={<Register />} />
               <Route path="/login" element={<Login />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
               
               {/* Protected Commute App Routes */}
               <Route 
@@ -54,6 +57,14 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <CreateCommute />
+                  </ProtectedRoute>
+                } 
+              />
+              <Route 
+                path="/commutes" 
+                element={
+                  <ProtectedRoute>
+                    <MyCommutesPage />
                   </ProtectedRoute>
                 } 
               />

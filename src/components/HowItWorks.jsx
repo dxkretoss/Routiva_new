@@ -55,50 +55,58 @@ const STEPS = [
 
 export default function HowItWorks() {
   return (
-    <section id="how-it-works" className="py-20 relative bg-secondary/30 border-t border-border">
+    <section id="how-it-works" className="py-10 sm:py-12 relative bg-secondary/30 border-t border-border">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-16">
+        <div className="text-center max-w-3xl mx-auto mb-8 sm:mb-10">
           <span className="px-3.5 py-1 rounded-full bg-secondary text-secondary-foreground text-xs font-bold uppercase tracking-wider border border-border inline-block mb-3">
             Simple 6-Step Workflow
           </span>
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black text-foreground tracking-tight">
             From Lonely Commute to Daily Route Buddy
           </h2>
-          <p className="text-muted-foreground text-base sm:text-lg mt-4 leading-relaxed font-medium">
+          <p className="text-muted-foreground text-base sm:text-lg mt-3 leading-relaxed font-medium">
             Here is the exact step-by-step journey of finding your ideal daily ride partner on Routiva.
           </p>
         </div>
 
         {/* Steps Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {STEPS.map((step) => {
             const Icon = step.icon;
             return (
-              <div 
+              <div
                 key={step.step}
-                className="bg-card border border-border hover:border-primary rounded-3xl p-6 transition-all hover:-translate-y-1 relative group shadow-card"
+                className="bg-card border border-border/80 hover:border-primary/60 rounded-3xl p-5 sm:p-6 transition-all duration-300 hover:-translate-y-1 hover:shadow-lg relative overflow-hidden group shadow-card"
               >
-                <div className="flex items-center justify-between mb-5">
-                  <div className="w-12 h-12 rounded-2xl bg-secondary text-primary flex items-center justify-center border border-border group-hover:scale-110 transition-transform">
-                    <Icon className="w-6 h-6" />
+                {/* Extra-bold Background Corner Number */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute -top-1 right-4 text-6xl sm:text-7xl font-black tracking-tighter text-primary opacity-[0.14] group-hover:opacity-[0.24] transition-opacity duration-300 font-mono leading-none z-0"
+                >
+                  {step.step}
+                </span>
+
+                <div className="relative z-10 flex flex-col h-full">
+                  <div className="mb-3">
+                    <span className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider text-primary bg-orange-500/10 px-2.5 py-0.5 rounded-full border border-orange-500/20">
+                      {step.tag}
+                    </span>
                   </div>
-                  <span className="text-2xl font-black text-muted-foreground/40 group-hover:text-primary transition-colors font-mono">
-                    {step.step}
-                  </span>
-                </div>
 
-                <div className="mb-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-primary bg-secondary px-2.5 py-0.5 rounded-full border border-border">
-                    {step.tag}
-                  </span>
-                </div>
+                  {/* Icon + Title in One Line */}
+                  <div className="flex items-center gap-3.5 mb-3 pr-10">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500/15 to-secondary text-primary flex items-center justify-center border border-orange-500/20 shrink-0 group-hover:bg-primary group-hover:text-primary-foreground group-hover:scale-105 transition-all duration-300 shadow-sm">
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-[15px] sm:text-base font-extrabold text-foreground leading-snug group-hover:text-primary transition-colors">
+                      {step.title}
+                    </h3>
+                  </div>
 
-                <h3 className="text-base font-bold text-foreground mb-2 group-hover:text-primary transition-colors">
-                  {step.title}
-                </h3>
-                <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed font-medium">
-                  {step.desc}
-                </p>
+                  <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed font-medium">
+                    {step.desc}
+                  </p>
+                </div>
               </div>
             );
           })}

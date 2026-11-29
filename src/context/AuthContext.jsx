@@ -109,6 +109,16 @@ export function AuthProvider({ children }) {
     return await invokeEdgeFunction('auth-resend-otp', { email });
   };
 
+  // 3B. Request Password Reset OTP
+  const requestPasswordReset = async (email) => {
+    return await invokeEdgeFunction('auth-forgot-password', { email });
+  };
+
+  // 3C. Verify Reset OTP & Update Password
+  const resetPassword = async (email, otp, newPassword) => {
+    return await invokeEdgeFunction('auth-reset-password', { email, otp, newPassword });
+  };
+
   // 4. Login with Email + Password -> Save random token in localStorage
   const loginUser = async (email, password) => {
     const res = await invokeEdgeFunction('auth-login', { email, password });
@@ -175,6 +185,8 @@ export function AuthProvider({ children }) {
         registerUser,
         verifyOtp,
         resendOtp,
+        requestPasswordReset,
+        resetPassword,
         loginUser,
         updateProfile,
         logoutUser,

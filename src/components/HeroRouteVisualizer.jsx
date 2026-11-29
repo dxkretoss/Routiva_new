@@ -42,21 +42,21 @@ export default function HeroRouteVisualizer() {
   const isSeekerDropped = currentStep > 5;
 
   return (
-    <div className="w-full glass-panel-glow rounded-3xl p-5 sm:p-7 border border-border overflow-hidden relative shadow-card">
+    <div className="w-full h-full flex flex-col justify-between liquid-glass rounded-3xl p-4 sm:p-5 overflow-hidden relative">
       {/* Background Decorative Subtle Glow */}
-      <div className="absolute top-0 right-0 w-80 h-80 bg-primary/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20"></div>
-      <div className="absolute bottom-0 left-0 w-80 h-80 bg-orange-400/10 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20"></div>
+      <div className="absolute top-0 right-0 w-72 h-72 bg-primary/15 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20"></div>
+      <div className="absolute bottom-0 left-0 w-72 h-72 bg-amber-400/15 rounded-full blur-3xl pointer-events-none -ml-20 -mb-20"></div>
 
       {/* Header Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6 relative z-10 border-b border-border pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4 relative z-10 border-b border-white/60 pb-3.5">
         <div>
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-secondary text-secondary-foreground text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 border border-border">
+            <span className="px-2.5 py-1 rounded-full liquid-glass-card text-foreground text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-primary" />
               Live Route Overlap Simulation
             </span>
           </div>
-          <p className="text-sm font-bold text-foreground mt-1.5">
+          <p className="text-xs sm:text-sm font-bold text-foreground mt-1">
             "Same route doesn't mean same destination."
           </p>
         </div>
@@ -64,15 +64,17 @@ export default function HeroRouteVisualizer() {
         {/* Controls */}
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setIsPlaying(!isPlaying)}
-            className="p-2 rounded-xl bg-card border border-border hover:border-primary text-foreground transition-all shadow-sm"
+            className="w-9 h-9 rounded-full liquid-glass-card hover:bg-white/90 text-foreground flex items-center justify-center transition-all"
             title={isPlaying ? 'Pause simulation' : 'Play simulation'}
           >
             {isPlaying ? <Pause className="w-4 h-4 text-foreground" /> : <Play className="w-4 h-4 text-primary" />}
           </button>
           <button
+            type="button"
             onClick={() => { setCurrentStep(0); setIsPlaying(true); }}
-            className="p-2 rounded-xl bg-card border border-border hover:border-primary text-foreground transition-all shadow-sm"
+            className="w-9 h-9 rounded-full liquid-glass-card hover:bg-white/90 text-foreground flex items-center justify-center transition-all"
             title="Reset"
           >
             <RotateCcw className="w-4 h-4" />
@@ -81,72 +83,72 @@ export default function HeroRouteVisualizer() {
       </div>
 
       {/* Top Commuter Profiles Comparison */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6 relative z-10">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 relative z-10">
         {/* Rider Card */}
-        <div className="bg-card border border-border rounded-2xl p-4 flex items-center justify-between shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-secondary border border-border flex items-center justify-center text-primary font-bold shadow-sm">
-              <Car className="w-6 h-6 text-primary" />
+        <div className="liquid-glass-card rounded-2xl p-3.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/75 border border-white/80 flex items-center justify-center text-primary font-bold shadow-sm shrink-0">
+              <Car className="w-5 h-5 text-primary" />
             </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-bold text-foreground text-sm">Rahul (Rider)</span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-secondary text-secondary-foreground font-semibold">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-bold text-foreground text-xs sm:text-sm">Rahul (Rider)</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/70 text-secondary-foreground font-semibold border border-white/80">
                   Hyundai i20
                 </span>
               </div>
-              <div className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5 font-medium">
+              <div className="text-[11px] text-foreground/75 flex items-center gap-1 mt-0.5 font-medium truncate">
                 <span className="text-foreground font-bold">Nikol</span>
-                <ArrowRight className="w-3 h-3 text-muted-foreground" />
+                <ArrowRight className="w-3 h-3 text-primary shrink-0" />
                 <span className="text-foreground font-bold">Thaltej</span>
                 <span>• 8:30 AM</span>
               </div>
             </div>
           </div>
-          <div className="text-right">
-            <span className="text-[11px] text-muted-foreground block">Full Route</span>
-            <span className="text-xs font-bold text-primary">8 Key Stops</span>
+          <div className="text-right shrink-0">
+            <span className="text-[10px] text-foreground/65 block font-semibold">Full Route</span>
+            <span className="text-xs font-bold text-primary">8 Stops</span>
           </div>
         </div>
 
         {/* Seeker Card */}
-        <div className="bg-card border border-border rounded-2xl p-4 flex items-center justify-between shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-secondary border border-border flex items-center justify-center text-primary font-bold shadow-sm">
-              <User className="w-6 h-6 text-primary" />
+        <div className="liquid-glass-card rounded-2xl p-3.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/75 border border-white/80 flex items-center justify-center text-primary font-bold shadow-sm shrink-0">
+              <User className="w-5 h-5 text-primary" />
             </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-bold text-foreground text-sm">Ananya (Seeker)</span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-secondary text-secondary-foreground font-semibold">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-bold text-foreground text-xs sm:text-sm">Ananya (Seeker)</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/70 text-secondary-foreground font-semibold border border-white/80">
                   Needs Ride
                 </span>
               </div>
-              <div className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5 font-medium">
+              <div className="text-[11px] text-foreground/75 flex items-center flex-wrap gap-x-1 gap-y-0.5 mt-0.5 font-medium">
                 <span className="text-foreground font-bold">Nikol</span>
-                <ArrowRight className="w-3 h-3 text-muted-foreground" />
+                <ArrowRight className="w-3 h-3 text-primary shrink-0" />
                 <span className="text-foreground font-bold">Vijay Cross Rd</span>
                 <span>• 8:35 AM</span>
               </div>
             </div>
           </div>
-          <div className="text-right">
-            <span className="text-[11px] text-muted-foreground block">Match Status</span>
+          <div className="text-right shrink-0">
+            <span className="text-[10px] text-foreground/65 block font-semibold">Match Status</span>
             <span className="text-xs font-bold text-primary flex items-center justify-end gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> 98% Match
+              <CheckCircle2 className="w-3.5 h-3.5" /> 98%
             </span>
           </div>
         </div>
       </div>
 
       {/* Interactive Animated Route Progress Bar */}
-      <div className="relative z-10 bg-secondary/50 border border-border rounded-2xl p-4 sm:p-5">
-        <div className="flex items-center justify-between text-xs text-muted-foreground mb-3">
+      <div className="relative z-10 liquid-glass-card rounded-2xl p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-foreground/80 mb-2">
           <span className="font-semibold flex items-center gap-1 text-foreground">
             <MapPin className="w-3.5 h-3.5 text-primary" />
             Current Vehicle Location:
           </span>
-          <span className="font-bold text-foreground bg-card px-2.5 py-1 rounded-lg border border-border shadow-sm">
+          <span className="font-bold text-foreground bg-white/75 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/80 shadow-sm">
             {currentStop.name} ({currentStop.note})
           </span>
         </div>
@@ -225,9 +227,9 @@ export default function HeroRouteVisualizer() {
         </div>
 
         {/* Dynamic Status Message */}
-        <div className="mt-4 p-3.5 rounded-xl bg-card border border-border flex flex-col sm:flex-row items-center justify-between gap-3 shadow-sm">
-          <div className="flex items-center gap-3 text-xs sm:text-sm">
-            <span className="px-3 py-1.5 rounded-lg bg-secondary text-secondary-foreground font-semibold flex items-center gap-1.5">
+        <div className="mt-3 p-3 rounded-xl bg-white/65 backdrop-blur-lg border border-white/80 flex flex-col sm:flex-row items-center justify-between gap-2 shadow-sm">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+            <span className="px-2.5 py-1 rounded-lg bg-white/80 text-secondary-foreground font-semibold flex items-center gap-1.5 border border-white/80">
               {isSeekerOnboard ? (
                 <>
                   <Users className="w-4 h-4 text-primary" />
@@ -250,8 +252,8 @@ export default function HeroRouteVisualizer() {
             </span>
           </div>
 
-          <div className="text-xs text-primary font-bold bg-secondary px-3 py-1.5 rounded-lg border border-border">
-            Matched because Vijay Cross Road is on the Rider's route
+          <div className="text-[11px] text-primary font-bold bg-white/75 px-2.5 py-1 rounded-lg border border-white/80">
+            Matched via Vijay Cross Road
           </div>
         </div>
       </div>

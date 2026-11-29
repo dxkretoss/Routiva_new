@@ -104,6 +104,41 @@ export function CommuteProvider({ children }) {
     return res;
   };
 
+  // 4b. Update existing Commute
+  const updateCommute = async (commuteId, commuteData) => {
+    if (!user) throw new Error('Must be logged in to update a commute.');
+    const res = await invokeEdgeFunction('update-commute', {
+      commuteId,
+      commuteData
+    });
+    if (res.success) {
+      setCommutes((prev) => prev.map((c) => (c.id === commuteId ? res.commute : c)));
+      if (activeCommute?.id === commuteId) {
+        setActiveCommute(res.commute);
+      }
+      addToast('Commute corridor updated successfully!', 'success');
+    }
+    return res;
+  };
+
+  // 4c. Delete Commute
+  const deleteCommute = async (commuteId) => {
+    if (!user) throw new Error('Must be logged in to delete a commute.');
+    const res = await invokeEdgeFunction('delete-commute', { commuteId });
+    if (res.success) {
+      setCommutes((prev) => {
+        const remaining = prev.filter((c) => c.id !== commuteId);
+        if (activeCommute?.id === commuteId) {
+          setActiveCommute(remaining[0] || null);
+          if (remaining.length === 0) setMatches([]);
+        }
+        return remaining;
+      });
+      addToast('Commute corridor deleted.', 'info');
+    }
+    return res;
+  };
+
   // 5. Update Commute Status (Active / Paused)
   const toggleCommuteStatus = async (commuteId, newStatus) => {
     const res = await invokeEdgeFunction('update-commute-status', { commuteId, status: newStatus });
@@ -172,9 +207,12 @@ export function CommuteProvider({ children }) {
         loadingMatches,
         loadingConnections,
         createCommute,
+        updateCommute,
+        deleteCommute,
         toggleCommuteStatus,
         sendConnectionRequest,
         respondConnectionRequest,
+        refreshCommutes: fetchUserCommutes,
         refreshMatches: fetchMatches,
         refreshConnections: fetchConnections
       }}

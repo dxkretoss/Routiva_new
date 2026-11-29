@@ -487,7 +487,17 @@ export default function AdminDashboard() {
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'bg-orange-50 text-orange-800 border border-orange-200'
                                   }`}>
-                                  {isRider ? '🚗 Rider / Owner' : '🚶 Seeker'}
+                                  {isRider ? (
+                                    <>
+                                      <Car className="w-3 h-3" />
+                                      <span>Rider / Owner</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <User className="w-3 h-3" />
+                                      <span>Seeker</span>
+                                    </>
+                                  )}
                                 </span>
                               </td>
 
@@ -811,7 +821,9 @@ export default function AdminDashboard() {
                           {fn.path}
                         </td>
                         <td className="py-3.5 px-4 text-emerald-600 font-bold text-[11px]">
-                          ✓ {fn.cors}
+                          <span className="inline-flex items-center gap-1">
+                            <Check className="w-3 h-3" /> {fn.cors}
+                          </span>
                         </td>
                         <td className="py-3.5 px-4">
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
@@ -1027,11 +1039,21 @@ export default function AdminDashboard() {
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/80">
                           <div className="space-y-1">
                             <div className="flex items-center gap-2">
-                              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${commute.commute_type === 'rider'
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${commute.commute_type === 'rider'
                                   ? 'bg-primary text-primary-foreground'
                                   : 'bg-orange-100 text-orange-800'
                                 }`}>
-                                {commute.commute_type === 'rider' ? '🚗 Vehicle Owner / Driver' : '🚶 Passenger / Seeker'}
+                                {commute.commute_type === 'rider' ? (
+                                  <>
+                                    <Car className="w-3 h-3" />
+                                    <span>Vehicle Owner / Driver</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <User className="w-3 h-3" />
+                                    <span>Passenger / Seeker</span>
+                                  </>
+                                )}
                               </span>
                               <span className="text-xs font-black text-foreground">
                                 Route #{idx + 1}

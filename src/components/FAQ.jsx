@@ -44,9 +44,9 @@ export default function FAQ() {
   const [openIdx, setOpenIdx] = useState(0);
 
   return (
-    <section id="faq" className="py-20 relative">
+    <section id="faq" className="py-10 sm:py-12 relative">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-16">
+        <div className="text-center mb-8 sm:mb-10">
           <span className="px-3.5 py-1 rounded-full bg-secondary text-secondary-foreground text-xs font-bold uppercase tracking-wider border border-border inline-block mb-3">
             Common Questions
           </span>
@@ -73,7 +73,7 @@ export default function FAQ() {
                   <span className="text-base font-bold text-foreground leading-snug">
                     {item.q}
                   </span>
-                  <div className={`p-1.5 rounded-lg bg-secondary border border-border text-foreground transition-transform ${isOpen ? 'rotate-180 text-primary border-primary' : ''}`}>
+                  <div className={`w-8 h-8 rounded-full bg-secondary border border-border text-foreground flex items-center justify-center shrink-0 transition-transform ${isOpen ? 'rotate-180 text-primary border-primary' : ''}`}>
                     <ChevronDown className="w-4 h-4" />
                   </div>
                 </button>

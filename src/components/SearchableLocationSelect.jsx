@@ -1,50 +1,61 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Search, Check, X, MapPin } from 'lucide-react';
-import { AHMEDABAD_LOCATIONS } from '../lib/geoUtils';
-
-// Helper to normalize search aliases (e.g. 'iscon' -> 'iskcon')
-function normalizeSearchText(text) {
-  if (!text) return '';
-  return text
-    .toLowerCase()
-    .replace(/\biscon\b/g, 'iskcon')
-    .replace(/\bsg\b/g, 'sg highway')
-    .trim();
-}
+import { ChevronDown, Search, Check, X, MapPin, Loader2 } from 'lucide-react';
+import { AHMEDABAD_LOCATIONS, registerCustomLocationCoords } from '../lib/geoUtils';
+import { getLocalLocationSuggestions, searchAhmedabadGandhinagarPlaces } from '../lib/locationSearch';
 
 export default function SearchableLocationSelect({
   value,
   onChange,
   label,
   icon: Icon = MapPin,
+  iconColorClass = 'text-primary',
   placeholder = 'Select location...'
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [liveResults, setLiveResults] = useState(() => getLocalLocationSuggestions('', 80));
+  const [searching, setSearching] = useState(false);
   const containerRef = useRef(null);
   const searchInputRef = useRef(null);
+  const debounceRef = useRef(null);
+  const abortRef = useRef(null);
 
-  const locations = Object.keys(AHMEDABAD_LOCATIONS).map((key) => ({
-    name: key,
-    label: AHMEDABAD_LOCATIONS[key].label
-  }));
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setLiveResults(getLocalLocationSuggestions(trimmed, 100));
+      setSearching(false);
+      return;
+    }
 
-  const normalizedQuery = normalizeSearchText(searchQuery);
+    setLiveResults(getLocalLocationSuggestions(trimmed, 8));
 
-  const filteredLocations = locations.filter((loc) => {
-    const locNameNorm = loc.name.toLowerCase();
-    const locLabelNorm = loc.label.toLowerCase();
-    const rawQuery = searchQuery.toLowerCase().trim();
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (abortRef.current) abortRef.current.abort();
 
-    return (
-      locNameNorm.includes(rawQuery) ||
-      locLabelNorm.includes(rawQuery) ||
-      locNameNorm.includes(normalizedQuery) ||
-      locLabelNorm.includes(normalizedQuery)
-    );
-  });
+    debounceRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      try {
+        setSearching(true);
+        const results = await searchAhmedabadGandhinagarPlaces(trimmed, controller.signal);
+        setLiveResults(results);
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          console.warn('Location search error:', err);
+        }
+      } finally {
+        setSearching(false);
+      }
+    }, 280);
 
-  const isExactMatch = locations.some(
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      if (abortRef.current) abortRef.current.abort();
+    };
+  }, [searchQuery]);
+
+  const isExactMatch = liveResults.some(
     (l) => l.name.toLowerCase() === searchQuery.trim().toLowerCase()
   );
 
@@ -58,8 +69,18 @@ export default function SearchableLocationSelect({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleSelect = (locName) => {
-    onChange(locName);
+  const handleSelect = (locOrName) => {
+    if (typeof locOrName === 'string') {
+      onChange(locOrName);
+    } else {
+      if (locOrName.coords) {
+        registerCustomLocationCoords(locOrName.name, {
+          ...locOrName.coords,
+          label: locOrName.description
+        });
+      }
+      onChange(locOrName.name);
+    }
     setIsOpen(false);
     setSearchQuery('');
   };
@@ -67,21 +88,20 @@ export default function SearchableLocationSelect({
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (filteredLocations.length > 0) {
-        handleSelect(filteredLocations[0].name);
+      if (liveResults.length > 0) {
+        handleSelect(liveResults[0]);
       } else if (searchQuery.trim()) {
         handleSelect(searchQuery.trim());
       }
     }
   };
 
-  const selectedLoc = locations.find((l) => l.name === value);
+  const staticLoc = AHMEDABAD_LOCATIONS[value];
 
   return (
     <div className="relative" ref={containerRef}>
       {label && (
-        <label className="block text-xs font-semibold text-foreground mb-1.5 flex items-center gap-1.5">
-          {Icon && <Icon className="w-3.5 h-3.5 text-primary" />}
+        <label className="block text-xs font-semibold text-foreground mb-1.5">
           {label}
         </label>
       )}
@@ -100,9 +120,9 @@ export default function SearchableLocationSelect({
         }`}
       >
         <div className="flex items-center gap-2 truncate">
-          <Icon className="w-3.5 h-3.5 text-primary shrink-0" />
+          {Icon && <Icon className={`w-4 h-4 shrink-0 ${iconColorClass}`} />}
           <span className={value ? 'text-foreground truncate' : 'text-muted-foreground font-medium'}>
-            {selectedLoc ? `${selectedLoc.name} — ${selectedLoc.label}` : (value ? `${value} (Custom Area)` : placeholder)}
+            {staticLoc ? `${value} — ${staticLoc.label}` : (value || placeholder)}
           </span>
         </div>
         <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform duration-200 shrink-0 ml-2 ${isOpen ? 'rotate-180' : ''}`} />
@@ -121,11 +141,13 @@ export default function SearchableLocationSelect({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Search area or enter custom location..."
+                placeholder="Search any area, society, street or landmark..."
                 className="w-full bg-card border border-border rounded-xl pl-8 pr-8 py-2 text-xs font-semibold text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary"
                 autoFocus
               />
-              {searchQuery && (
+              {searching ? (
+                <Loader2 className="w-3.5 h-3.5 text-primary absolute right-2.5 top-1/2 -translate-y-1/2 animate-spin" />
+              ) : searchQuery ? (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
@@ -133,13 +155,12 @@ export default function SearchableLocationSelect({
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
-              )}
+              ) : null}
             </div>
           </div>
 
           {/* Location Items List */}
-          <div className="max-h-[250px] overflow-y-auto p-1.5 space-y-1 custom-scrollbar">
-            {/* Prominent Custom Location Write-in Button */}
+          <div className="max-h-[260px] overflow-y-auto p-1.5 space-y-1 custom-scrollbar">
             {searchQuery.trim() && !isExactMatch && (
               <button
                 type="button"
@@ -151,31 +172,40 @@ export default function SearchableLocationSelect({
               </button>
             )}
 
-            {filteredLocations.length === 0 && !searchQuery.trim() ? (
+            {liveResults.length === 0 && !searchQuery.trim() ? (
               <div className="p-4 text-center text-xs text-muted-foreground font-medium">
                 No matching location found
               </div>
             ) : (
-              filteredLocations.map((loc) => {
+              liveResults.map((loc, idx) => {
                 const isSelected = loc.name === value;
                 return (
                   <button
-                    key={loc.name}
+                    key={`${loc.name}_${idx}`}
                     type="button"
-                    onClick={() => handleSelect(loc.name)}
+                    onClick={() => handleSelect(loc)}
                     className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-between transition-colors ${
                       isSelected
                         ? 'bg-primary text-primary-foreground font-bold shadow-sm'
                         : 'hover:bg-secondary text-foreground font-semibold'
                     }`}
                   >
-                    <div>
-                      <span className="block">{loc.name}</span>
-                      <span className={`text-[10px] block font-medium ${isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
-                        {loc.label}
+                    <div className="min-w-0 pr-2">
+                      <span className="block truncate">{loc.name}</span>
+                      <span className={`text-[10px] block font-medium truncate ${isSelected ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
+                        {loc.description}
                       </span>
                     </div>
-                    {isSelected && <Check className="w-4 h-4 shrink-0" />}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {loc.source && loc.source !== 'local' && (
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded border font-semibold ${
+                          isSelected ? 'border-primary-foreground/30 text-primary-foreground' : 'bg-secondary border-border text-muted-foreground'
+                        }`}>
+                          Map
+                        </span>
+                      )}
+                      {isSelected && <Check className="w-4 h-4 shrink-0" />}
+                    </div>
                   </button>
                 );
               })
