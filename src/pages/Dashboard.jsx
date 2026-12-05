@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Route, 
@@ -15,12 +15,32 @@ import {
 import Navbar from '../components/Navbar';
 import DashboardLayout from '../components/DashboardLayout';
 import LeafletRouteMap from '../components/LeafletRouteMap';
+import CommuteStatusConfirmModal from '../components/CommuteStatusConfirmModal';
 import { useCommute } from '../context/CommuteContext';
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationContext';
 
 export default function Dashboard() {
   const { profile } = useAuth();
   const { commutes, activeCommute, matches, connections, toggleCommuteStatus } = useCommute();
+  const { addToast } = useNotifications();
+  const [showStatusConfirm, setShowStatusConfirm] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  const handleConfirmToggleStatus = async (nextStatus) => {
+    if (!activeCommute) return;
+    setUpdatingStatus(true);
+    try {
+      const res = await toggleCommuteStatus(activeCommute.id, nextStatus);
+      if (res?.success) {
+        setShowStatusConfirm(false);
+      } else {
+        addToast(res?.error || 'Could not update commute status.', 'error');
+      }
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
 
   const pendingRequests = connections.filter((c) => c.status === 'pending');
   const acceptedPartners = connections.filter((c) => c.status === 'accepted');
@@ -109,11 +129,13 @@ export default function Dashboard() {
                     Manage All ({commutes.length})
                   </Link>
                   <button
-                    onClick={() => toggleCommuteStatus(activeCommute.id, activeCommute.status === 'active' ? 'paused' : 'active')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all shadow-sm ${
+                    type="button"
+                    disabled={updatingStatus}
+                    onClick={() => setShowStatusConfirm(true)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all shadow-sm disabled:opacity-60 ${
                       activeCommute.status === 'active'
-                        ? 'bg-secondary text-primary border-border'
-                        : 'bg-muted text-muted-foreground border-border'
+                        ? 'bg-secondary text-primary border-border hover:bg-secondary/80'
+                        : 'bg-muted text-muted-foreground border-border hover:text-foreground'
                     }`}
                   >
                     <Power className="w-3.5 h-3.5" />
@@ -169,6 +191,33 @@ export default function Dashboard() {
                         </React.Fragment>
                       ))}
                       <span className="text-primary font-bold">{activeCommute.destination_location}</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Preferred / Favourite Pickup & Drop Areas */}
+                {activeCommute.preferred_route_points && activeCommute.preferred_route_points.length > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-secondary/30 border border-border text-xs space-y-2">
+                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
+                      Favourite Pickup & Drop Areas:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeCommute.preferred_route_points.map((pt, idx) => {
+                        const isDrop = String(pt.point_type || '').toLowerCase() === 'drop';
+                        return (
+                          <span
+                            key={`${pt.name}-${idx}`}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                              isDrop
+                                ? 'bg-sky-50 border-sky-200 text-sky-800'
+                                : 'bg-amber-50 border-amber-200 text-amber-900'
+                            }`}
+                          >
+                            {isDrop ? 'Drop: ' : 'Pickup: '}
+                            {pt.name}
+                          </span>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -272,6 +321,13 @@ export default function Dashboard() {
           )}
         </div>
       </div>
+
+      <CommuteStatusConfirmModal
+        commute={showStatusConfirm ? activeCommute : null}
+        loading={updatingStatus}
+        onCancel={() => !updatingStatus && setShowStatusConfirm(false)}
+        onConfirm={handleConfirmToggleStatus}
+      />
     </DashboardLayout>
   );
 }

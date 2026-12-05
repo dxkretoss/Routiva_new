@@ -168,6 +168,20 @@ export default function MatchResultCard({ match }) {
             <span className="text-foreground font-bold">{candidateCommute.departure_time}</span>
           </div>
 
+          {candidateCommute.return_time && (
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground font-semibold">Evening Return:</span>
+              <span className="text-foreground font-bold inline-flex items-center gap-1.5">
+                <span>{candidateCommute.return_time}</span>
+                {scoreBreakdown?.returnTimeMatch && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                    Round-Trip
+                  </span>
+                )}
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground font-semibold flex items-center gap-1">
               <Calendar className="w-3.5 h-3.5 text-primary" /> Travel Days:

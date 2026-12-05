@@ -22,13 +22,13 @@ export function evaluateRouteMatch(riderCommute, seekerCommute) {
   }
 
   // 2. Check Available Seats
-  if ((riderCommute.available_seats || 0) < 1) {
-    return { isMatch: false, reason: 'Rider has no available seats remaining' };
+  if ((riderCommute.available_seats || 0) < (seekerCommute.available_seats || 1)) {
+    return { isMatch: false, reason: 'Rider does not have enough available seats' };
   }
 
   // 3. Check Shared Days
-  const riderDays = riderCommute.days || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-  const seekerDays = seekerCommute.days || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+  const riderDays = riderCommute.days || riderCommute.days_of_week || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+  const seekerDays = seekerCommute.days || seekerCommute.days_of_week || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
   const sharedDays = riderDays.filter((d) => seekerDays.includes(d));
   if (sharedDays.length === 0) {
     return { isMatch: false, reason: 'No overlapping commute days' };
@@ -39,6 +39,15 @@ export function evaluateRouteMatch(riderCommute, seekerCommute) {
   const seekerTimeMin = parseTimeToMinutes(seekerCommute.departure_time || '8:35 AM');
   const timeDelta = Math.abs(riderTimeMin - seekerTimeMin);
   const maxAllowedFlex = Math.max(riderCommute.flexibility_minutes || 15, seekerCommute.flexibility_minutes || 15);
+
+  let returnTimeDelta = null;
+  let returnTimeMatch = false;
+  if (riderCommute.return_time && seekerCommute.return_time) {
+    const rRet = parseTimeToMinutes(riderCommute.return_time);
+    const sRet = parseTimeToMinutes(seekerCommute.return_time);
+    returnTimeDelta = Math.abs(rRet - sRet);
+    returnTimeMatch = returnTimeDelta <= maxAllowedFlex;
+  }
 
   if (timeDelta > maxAllowedFlex) {
     return { isMatch: false, reason: `Departure time difference (${timeDelta}m) exceeds flexibility (${maxAllowedFlex}m)` };
@@ -184,10 +193,12 @@ export function evaluateRouteMatch(riderCommute, seekerCommute) {
       dropPointName: bestDrop?.name || seekerCommute.destination_location,
       matchedByFavoriteLocation: matchedByFavPickup || matchedByFavDrop,
       timeDeltaMinutes: timeDelta,
+      returnTimeMatch,
+      returnTimeDiffMinutes: returnTimeDelta,
       sharedDaysCount: sharedDays.length,
       sharedDaysList: sharedDays,
       availableSeats: riderCommute.available_seats || 1
     },
-    explanation: `Matched because your journey from ${seekerCommute.start_location} to ${seekerCommute.destination_location} overlaps the Rider's route${favNote}.`
+    explanation: `Matched because your journey from ${seekerCommute.start_location} to ${seekerCommute.destination_location} overlaps the Rider's route${favNote}${returnTimeMatch ? ' (morning + evening return match)' : ''}.`
   };
 }

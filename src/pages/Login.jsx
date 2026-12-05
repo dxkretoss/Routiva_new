@@ -87,9 +87,9 @@ export default function Login() {
               <span>Welcome Back Commuter</span>
             </div>
 
-            <h1 className="text-3xl xl:text-[2.25rem] font-black text-foreground tracking-tight leading-[1.1]">
-              Your daily route buddy is <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary via-orange-600 to-amber-600">
+            <h1 className="text-3xl xl:text-[2.25rem] font-black text-foreground tracking-tight leading-[1.15] xl:leading-[1.15]">
+              <span className="block">Your daily route buddy is</span>
+              <span className="block text-transparent bg-clip-text bg-gradient-to-r from-primary via-orange-600 to-amber-600">
                 ready to travel.
               </span>
             </h1>

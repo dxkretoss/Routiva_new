@@ -28,7 +28,9 @@ import { useCommute } from '../context/CommuteContext';
 import { useNotifications } from '../context/NotificationContext';
 import { invokeEdgeFunction } from '../lib/edgeFunctions';
 import VehicleSuggestInput from '../components/VehicleSuggestInput';
+import SearchableProfessionSelect from '../components/SearchableProfessionSelect';
 import { VEHICLE_COLOURS, getBrandSuggestions, getModelSuggestions } from '../lib/vehicleCatalog';
+import { CITY_SUGGESTIONS, COMPANY_SUGGESTIONS } from '../lib/profileCatalog';
 import {
   VEHICLE_TYPE_OPTIONS,
   isTwoWheelerType,
@@ -77,6 +79,7 @@ export default function ProfilePage() {
     vehicle_image_url: ''
   });
   const [uploadingVehiclePhoto, setUploadingVehiclePhoto] = useState(false);
+  const [customFuelMode, setCustomFuelMode] = useState(false);
 
   const [selectedRole, setSelectedRole] = useState(role || 'seeker');
   const [saving, setSaving] = useState(false);
@@ -116,6 +119,12 @@ export default function ProfilePage() {
         safety_declaration: vehicle.safety_declaration ?? false,
         vehicle_image_url: vehicle.vehicle_image_url || ''
       });
+      setCustomFuelMode(
+        Boolean(
+          vehicle.fuel_type &&
+            !['petrol', 'cng', 'diesel', 'electric', 'hybrid'].includes(String(vehicle.fuel_type).toLowerCase())
+        )
+      );
     }
   }, [profile, user, vehicle, role]);
 
@@ -463,14 +472,11 @@ export default function ProfilePage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1">Profession / Job Title *</label>
-                  <input
-                    type="text"
-                    required
+                  <SearchableProfessionSelect
+                    label="Profession / Job Title *"
                     value={formData.profession}
-                    onChange={(e) => setFormData({ ...formData, profession: e.target.value })}
-                    placeholder="e.g. Software Engineer, Doctor, CA"
-                    className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                    onChange={(val) => setFormData({ ...formData, profession: val })}
+                    required
                   />
                 </div>
               </div>
@@ -478,12 +484,13 @@ export default function ProfilePage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-foreground mb-1">Company / Workplace</label>
-                  <input
-                    type="text"
+                  <VehicleSuggestInput
                     value={formData.company}
-                    onChange={(e) => setFormData({ ...formData, company: e.target.value })}
-                    placeholder="e.g. TCS, Infosys, Adani, GIFT City"
-                    className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                    onChange={(val) => setFormData({ ...formData, company: val })}
+                    suggestions={COMPANY_SUGGESTIONS}
+                    placeholder="Select or type company / college"
+                    emptyHint="Type any company, office, or college name"
+                    className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2 text-xs font-bold text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary"
                   />
                 </div>
 
@@ -501,11 +508,13 @@ export default function ProfilePage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-foreground mb-1">City</label>
-                  <input
-                    type="text"
+                  <VehicleSuggestInput
                     value={formData.city}
-                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                    className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                    onChange={(val) => setFormData({ ...formData, city: val })}
+                    suggestions={CITY_SUGGESTIONS}
+                    placeholder="Select or type your city"
+                    emptyHint="Type your city name to add it as custom"
+                    className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2 text-xs font-bold text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary"
                   />
                 </div>
               </div>
@@ -533,6 +542,7 @@ export default function ProfilePage() {
                           const nextType = e.target.value;
                           const twoW = isTwoWheelerType(nextType);
                           const ev = isElectricVehicleType(nextType);
+                          if (ev) setCustomFuelMode(false);
                           setVehicleData({
                             ...vehicleData,
                             vehicle_type: nextType,
@@ -647,17 +657,50 @@ export default function ProfilePage() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
                     <div>
                       <label className="block text-[11px] text-muted-foreground font-semibold mb-1">Fuel Type *</label>
-                      <select
-                        value={isEv ? 'electric' : vehicleData.fuel_type}
-                        disabled={isEv}
-                        onChange={(e) => setVehicleData({ ...vehicleData, fuel_type: e.target.value })}
-                        className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary disabled:opacity-70"
-                      >
-                        <option value="petrol">Petrol</option>
-                        {!isTwoWheeler && <option value="cng">CNG</option>}
-                        {!isTwoWheeler && <option value="diesel">Diesel</option>}
-                        <option value="electric">Electric (EV)</option>
-                      </select>
+                      {!isEv && customFuelMode ? (
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            required
+                            placeholder="e.g. LPG, Flex Fuel"
+                            value={vehicleData.fuel_type}
+                            onChange={(e) => setVehicleData({ ...vehicleData, fuel_type: e.target.value })}
+                            className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomFuelMode(false);
+                              setVehicleData({ ...vehicleData, fuel_type: 'petrol' });
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl bg-secondary border border-border text-[10px] font-bold text-foreground hover:bg-secondary/80 shrink-0"
+                          >
+                            List
+                          </button>
+                        </div>
+                      ) : (
+                        <select
+                          value={isEv ? 'electric' : vehicleData.fuel_type}
+                          disabled={isEv}
+                          onChange={(e) => {
+                            if (e.target.value === '__custom__') {
+                              setCustomFuelMode(true);
+                              setVehicleData({ ...vehicleData, fuel_type: '' });
+                            } else {
+                              setCustomFuelMode(false);
+                              setVehicleData({ ...vehicleData, fuel_type: e.target.value });
+                            }
+                          }}
+                          className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary disabled:opacity-70"
+                        >
+                          <option value="petrol">Petrol</option>
+                          {!isTwoWheeler && <option value="cng">CNG</option>}
+                          {!isTwoWheeler && <option value="diesel">Diesel</option>}
+                          {!isTwoWheeler && <option value="hybrid">Hybrid (Petrol + EV)</option>}
+                          <option value="electric">Electric (EV)</option>
+                          {!isEv && <option value="__custom__">+ Custom Fuel...</option>}
+                        </select>
+                      )}
                     </div>
 
                     {isTwoWheeler ? (

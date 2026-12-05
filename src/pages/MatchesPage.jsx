@@ -1,14 +1,31 @@
-import React, { useState } from 'react';
-import { RefreshCw, Route, Info } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { RefreshCw, Route, Info, Car, Bike, Repeat } from 'lucide-react';
 import DashboardLayout from '../components/DashboardLayout';
 import MatchResultCard from '../components/MatchResultCard';
 import { useCommute } from '../context/CommuteContext';
+import { isTwoWheelerType } from '../lib/vehicleValidation';
 
 export default function MatchesPage() {
   const { matches, activeCommute, loadingMatches, refreshMatches } = useCommute();
   const [minScore] = useState(60);
+  const [vehicleFilter, setVehicleFilter] = useState('all'); // 'all' | 'car' | 'two_wheeler'
+  const [roundTripOnly, setRoundTripOnly] = useState(false);
 
-  const filteredMatches = matches.filter((m) => m.matchScore >= minScore);
+  const filteredMatches = useMemo(() => {
+    return matches.filter((m) => {
+      if ((m.matchScore ?? 0) < minScore) return false;
+      if (roundTripOnly && !m.scoreBreakdown?.returnTimeMatch) return false;
+
+      if (vehicleFilter !== 'all') {
+        const vType = m.vehicle?.vehicle_type;
+        if (!vType) return false;
+        const isTwoWheeler = isTwoWheelerType(vType);
+        if (vehicleFilter === 'two_wheeler' && !isTwoWheeler) return false;
+        if (vehicleFilter === 'car' && isTwoWheeler) return false;
+      }
+      return true;
+    });
+  }, [matches, minScore, vehicleFilter, roundTripOnly]);
 
   return (
     <DashboardLayout
@@ -44,6 +61,47 @@ export default function MatchesPage() {
             <strong>Core Matching Principle:</strong> You are matched if your journey overlaps the Rider's full route. 
             The Rider does not need to have the same destination as you — you will be dropped off at your designated stop along their path!
           </p>
+        </div>
+
+        {/* Vehicle & Round-Trip Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-2xl p-3 shadow-sm">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'all', label: 'All Vehicles', Icon: null },
+              { id: 'car', label: 'Car / EV Car', Icon: Car },
+              { id: 'two_wheeler', label: 'Bike / Scooter', Icon: Bike }
+            ].map(({ id, label, Icon }) => {
+              const selected = vehicleFilter === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setVehicleFilter(id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                    selected
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'bg-secondary/60 text-muted-foreground hover:text-foreground hover:bg-secondary'
+                  }`}
+                >
+                  {Icon && <Icon className="w-3.5 h-3.5" />}
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setRoundTripOnly(!roundTripOnly)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+              roundTripOnly
+                ? 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30'
+                : 'bg-secondary/50 text-muted-foreground border-border hover:text-foreground'
+            }`}
+          >
+            <Repeat className="w-3.5 h-3.5" />
+            <span>Round-Trip Return Match</span>
+          </button>
         </div>
 
         {/* Results Stream */}

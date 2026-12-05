@@ -647,7 +647,7 @@ async function emulateEdgeFunction(functionName, payload, authToken) {
         id: authProfile.id,
         area: profileData.area || profileData.home_locality || authProfile.area || 'Nikol',
         home_locality: profileData.home_locality || profileData.area || authProfile.home_locality || 'Nikol',
-        company_name: profileData.company_name || profileData.company || authProfile.company_name || '',
+        company_name: profileData.company_name ?? profileData.company ?? authProfile.company_name ?? '',
         role: normalizedRole,
         onboarding_complete: true,
         updated_at: new Date().toISOString()
@@ -719,7 +719,9 @@ async function emulateEdgeFunction(functionName, payload, authToken) {
           }
         }
       } else {
-        validatedSeats = 1;
+        if (!Number.isInteger(validatedSeats) || validatedSeats < 1 || validatedSeats > 4) {
+          throw new Error('Seats needed must be between 1 and 4.');
+        }
       }
 
       const commutes = getStore(STORAGE_KEYS.COMMUTES, []);
@@ -809,7 +811,9 @@ async function emulateEdgeFunction(functionName, payload, authToken) {
           }
         }
       } else {
-        validatedSeats = 1;
+        if (!Number.isInteger(validatedSeats) || validatedSeats < 1 || validatedSeats > 4) {
+          throw new Error('Seats needed must be between 1 and 4.');
+        }
       }
 
       const updated = {

@@ -145,10 +145,11 @@ export function validateVehicleDetails(vehicleData) {
     };
   }
 
+  const rawFuel = String(vehicleData.fuel_type || '').trim().toLowerCase();
   const fuelType = isElectricVehicleType(vehicleType)
     ? 'electric'
-    : ['petrol', 'diesel', 'cng', 'electric'].includes(String(vehicleData.fuel_type || '').toLowerCase())
-    ? String(vehicleData.fuel_type).toLowerCase()
+    : rawFuel.length >= 2 && rawFuel.length <= 30
+    ? rawFuel
     : 'petrol';
 
   return {

@@ -30,6 +30,7 @@ import SearchableLocalitySelect from '../components/SearchableLocalitySelect';
 import SearchableProfessionSelect from '../components/SearchableProfessionSelect';
 import VehicleSuggestInput from '../components/VehicleSuggestInput';
 import { VEHICLE_COLOURS, getBrandSuggestions, getModelSuggestions } from '../lib/vehicleCatalog';
+import { CITY_SUGGESTIONS, COMPANY_SUGGESTIONS } from '../lib/profileCatalog';
 
 export default function Onboarding() {
   const [searchParams] = useSearchParams();
@@ -76,7 +77,7 @@ export default function Onboarding() {
     home_locality: profile?.home_locality || 'Nikol',
     work_locality: profile?.work_locality || 'Thaltej',
     profession: initialProfession,
-    company_name: profile?.company_name || 'Tech Park Ltd',
+    company_name: profile?.company_name || profile?.company || '',
     work_email: profile?.work_email || '',
     city: profile?.city || 'Ahmedabad',
     is_corporate_verified: profile?.is_corporate_verified || false
@@ -85,13 +86,14 @@ export default function Onboarding() {
   // Auto-sync full name and profile details when user/profile session becomes available
   useEffect(() => {
     const candidateName = profile?.full_name || profile?.name || user?.full_name;
-    if (candidateName) {
+    if (candidateName || profile) {
       setProfileData((prev) => ({
         ...prev,
-        full_name: prev.full_name || candidateName,
+        full_name: prev.full_name || candidateName || '',
         age: profile?.age || prev.age,
         gender: profile?.gender || prev.gender,
-        profession: profile?.profession || prev.profession
+        profession: profile?.profession || prev.profession,
+        company_name: profile?.company_name ?? profile?.company ?? prev.company_name
       }));
     }
   }, [profile, user]);
@@ -117,10 +119,15 @@ export default function Onboarding() {
 
   const isTwoWheeler = isTwoWheelerType(vehicleData.vehicle_type);
   const isEv = isElectricVehicleType(vehicleData.vehicle_type);
+  const presetFuels = ['petrol', 'cng', 'diesel', 'electric', 'hybrid'];
+  const [customFuelMode, setCustomFuelMode] = useState(
+    Boolean(vehicle?.fuel_type && !presetFuels.includes(String(vehicle.fuel_type).toLowerCase()))
+  );
 
   const handleVehicleTypeChange = (nextType) => {
     const twoWheelerNext = isTwoWheelerType(nextType);
     const evNext = isElectricVehicleType(nextType);
+    if (evNext) setCustomFuelMode(false);
     setVehicleData((prev) => ({
       ...prev,
       vehicle_type: nextType,
@@ -485,15 +492,28 @@ export default function Onboarding() {
                       <Building className="w-3.5 h-3.5 text-primary" />
                       <span>City</span>
                     </label>
-                    <select
+                    <VehicleSuggestInput
                       value={profileData.city}
-                      onChange={(e) => setProfileData({ ...profileData, city: e.target.value })}
-                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary cursor-pointer"
-                    >
-                      <option value="Ahmedabad">Ahmedabad</option>
-                      <option value="Gandhinagar">Gandhinagar</option>
-                    </select>
+                      onChange={(val) => setProfileData({ ...profileData, city: val })}
+                      suggestions={CITY_SUGGESTIONS}
+                      placeholder="Select or type your city"
+                      required
+                      emptyHint="Type your city name to add it as custom"
+                    />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                    Company / Workplace / College (Optional)
+                  </label>
+                  <VehicleSuggestInput
+                    value={profileData.company_name}
+                    onChange={(val) => setProfileData({ ...profileData, company_name: val })}
+                    suggestions={COMPANY_SUGGESTIONS}
+                    placeholder="Select or type company / college (e.g. TCS, GIFT City)"
+                    emptyHint="Type any company, office, or college name"
+                  />
                 </div>
 
                 {/* Residential & Work Localities with Searchable Dropdowns */}
@@ -635,17 +655,50 @@ export default function Onboarding() {
                     <label className="block text-xs font-semibold text-foreground mb-1.5">
                       Fuel Type *
                     </label>
-                    <select
-                      value={isEv ? 'electric' : vehicleData.fuel_type}
-                      disabled={isEv}
-                      onChange={(e) => setVehicleData({ ...vehicleData, fuel_type: e.target.value })}
-                      className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary disabled:opacity-70"
-                    >
-                      <option value="petrol">Petrol</option>
-                      {!isTwoWheeler && <option value="cng">CNG</option>}
-                      {!isTwoWheeler && <option value="diesel">Diesel</option>}
-                      <option value="electric">Electric (EV)</option>
-                    </select>
+                    {!isEv && customFuelMode ? (
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. LPG, Flex Fuel"
+                          value={vehicleData.fuel_type}
+                          onChange={(e) => setVehicleData({ ...vehicleData, fuel_type: e.target.value })}
+                          className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2.5 text-xs font-bold text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomFuelMode(false);
+                            setVehicleData({ ...vehicleData, fuel_type: 'petrol' });
+                          }}
+                          className="px-2.5 py-2 rounded-xl bg-secondary border border-border text-[10px] font-bold text-foreground hover:bg-secondary/80 shrink-0"
+                        >
+                          List
+                        </button>
+                      </div>
+                    ) : (
+                      <select
+                        value={isEv ? 'electric' : vehicleData.fuel_type}
+                        disabled={isEv}
+                        onChange={(e) => {
+                          if (e.target.value === '__custom__') {
+                            setCustomFuelMode(true);
+                            setVehicleData({ ...vehicleData, fuel_type: '' });
+                          } else {
+                            setCustomFuelMode(false);
+                            setVehicleData({ ...vehicleData, fuel_type: e.target.value });
+                          }
+                        }}
+                        className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary disabled:opacity-70"
+                      >
+                        <option value="petrol">Petrol</option>
+                        {!isTwoWheeler && <option value="cng">CNG</option>}
+                        {!isTwoWheeler && <option value="diesel">Diesel</option>}
+                        {!isTwoWheeler && <option value="hybrid">Hybrid (Petrol + EV)</option>}
+                        <option value="electric">Electric (EV)</option>
+                        {!isEv && <option value="__custom__">+ Custom Fuel...</option>}
+                      </select>
+                    )}
                   </div>
                 </div>
 

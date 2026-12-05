@@ -80,7 +80,12 @@ serve(async (req) => {
         }
       }
     } else {
-      validatedSeats = 1;
+      if (!Number.isInteger(validatedSeats) || validatedSeats < 1 || validatedSeats > 4) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Seats needed must be between 1 and 4." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
     }
 
     const { data: commute, error: commuteErr } = await supabaseAdmin
@@ -103,10 +108,11 @@ serve(async (req) => {
         commute_id: commute.id,
         name: pt.name,
         sequence_order: idx + 1,
-        latitude: pt.latitude || pt.lat || 0,
-        longitude: pt.longitude || pt.lng || 0,
+        latitude: Number(pt.latitude ?? pt.lat ?? 0),
+        longitude: Number(pt.longitude ?? pt.lng ?? 0),
       }));
-      await supabaseAdmin.from("route_points").insert(formattedPoints);
+      const { error: rpErr } = await supabaseAdmin.from("route_points").insert(formattedPoints);
+      if (rpErr) throw rpErr;
     }
 
     if (preferred_route_points && preferred_route_points.length > 0) {
@@ -114,16 +120,38 @@ serve(async (req) => {
         commute_id: commute.id,
         name: pt.name,
         address: pt.address || null,
-        latitude: pt.latitude || pt.lat || 0,
-        longitude: pt.longitude || pt.lng || 0,
-        point_type: pt.point_type || "pickup",
+        latitude: Number(pt.latitude ?? pt.lat ?? 0),
+        longitude: Number(pt.longitude ?? pt.lng ?? 0),
+        point_type: String(pt.point_type || "pickup").toLowerCase() === "drop" ? "drop" : "pickup",
         sequence_order: idx + 1,
       }));
-      await supabaseAdmin.from("preferred_route_points").insert(formattedPreferred);
+      const { error: prefErr } = await supabaseAdmin
+        .from("preferred_route_points")
+        .insert(formattedPreferred);
+
+      if (prefErr) {
+        const minimalPreferred = preferred_route_points.map((pt: any) => ({
+          commute_id: commute.id,
+          name: pt.name,
+          latitude: Number(pt.latitude ?? pt.lat ?? 0),
+          longitude: Number(pt.longitude ?? pt.lng ?? 0),
+          point_type: String(pt.point_type || "pickup").toLowerCase() === "drop" ? "drop" : "pickup",
+        }));
+        const { error: retryPrefErr } = await supabaseAdmin
+          .from("preferred_route_points")
+          .insert(minimalPreferred);
+        if (retryPrefErr) throw retryPrefErr;
+      }
     }
 
+    const { data: fullCommute } = await supabaseAdmin
+      .from("commutes")
+      .select("*, route_points(*), preferred_route_points(*)")
+      .eq("id", commute.id)
+      .single();
+
     return new Response(
-      JSON.stringify({ success: true, commute }),
+      JSON.stringify({ success: true, commute: fullCommute || commute }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (err: any) {

@@ -42,8 +42,9 @@ export default function Hero() {
       <div className="absolute top-1/4 left-1/4 w-[420px] h-[320px] bg-primary/25 rounded-full blur-[110px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/5 w-[460px] h-[340px] bg-amber-300/25 rounded-full blur-[120px] pointer-events-none" />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 w-full">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
+      <div className="w-full px-4 sm:px-6 lg:px-8 relative z-10">
+        <div className="max-w-7xl mx-auto">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
           {/* Left Column: Liquid Frosted Glass Hero Copy & Actions */}
           <div className="lg:col-span-5 liquid-glass rounded-3xl p-5 sm:p-6 xl:p-7 h-full flex flex-col justify-between">
             <div>
@@ -60,9 +61,9 @@ export default function Hero() {
             </div>
 
             {/* Headline */}
-            <h1 className="text-3xl sm:text-4xl xl:text-[2.75rem] font-black tracking-tight text-foreground leading-[1.08] mb-3.5 drop-shadow-sm">
-              Your Daily Route. <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary via-orange-600 to-amber-600">
+            <h1 className="text-3xl sm:text-4xl xl:text-[2.75rem] font-black tracking-tight text-foreground leading-[1.15] sm:leading-[1.15] xl:leading-[1.15] mb-3.5 drop-shadow-sm">
+              <span className="block">Your Daily Route.</span>
+              <span className="block text-transparent bg-clip-text bg-gradient-to-r from-primary via-orange-600 to-amber-600">
                 Your Ride Partner.
               </span>
             </h1>
@@ -143,6 +144,7 @@ export default function Hero() {
           {/* Right Column: Liquid Glass Live Route Overlap Simulation */}
           <div className="lg:col-span-7 h-full">
             <HeroRouteVisualizer />
+          </div>
           </div>
         </div>
       </div>

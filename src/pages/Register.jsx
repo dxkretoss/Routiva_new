@@ -160,9 +160,9 @@ export default function Register() {
               <span>Recurring Daily-Commute Network</span>
             </div>
 
-            <h1 className="text-3xl xl:text-[2.25rem] font-black text-foreground tracking-tight leading-[1.1]">
-              Same route doesn't mean <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary via-orange-600 to-amber-600">
+            <h1 className="text-3xl xl:text-[2.25rem] font-black text-foreground tracking-tight leading-[1.15] xl:leading-[1.15]">
+              <span className="block">Same route doesn't mean</span>
+              <span className="block text-transparent bg-clip-text bg-gradient-to-r from-primary via-orange-600 to-amber-600">
                 same destination.
               </span>
             </h1>

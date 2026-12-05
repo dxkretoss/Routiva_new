@@ -23,12 +23,14 @@ function calculateHaversineKm(lat1: number, lon1: number, lat2: number, lon2: nu
 
 function parseTimeToMinutes(timeStr: string): number {
   if (!timeStr) return 0;
-  const parts = timeStr.trim().split(" ");
-  const time = parts[0];
-  const modifier = parts[1] || "AM";
+  const parts = timeStr.trim().split(/\s+/);
+  const time = parts[0] || "0:0";
+  const modifier = parts[1] ? parts[1].toUpperCase() : null;
   let [hours, minutes] = time.split(":").map(Number);
-  if (modifier === "PM" && hours < 12) hours += 12;
-  if (modifier === "AM" && hours === 12) hours = 0;
+  if (modifier) {
+    if (modifier === "PM" && hours < 12) hours += 12;
+    if (modifier === "AM" && hours === 12) hours = 0;
+  }
   return (hours || 0) * 60 + (minutes || 0);
 }
 
@@ -137,14 +139,40 @@ serve(async (req) => {
       };
       const candVehicle = sanitizeCandidateVehicle(vehiclesMap[candidate.user_id]);
 
-      if (candidate.commute_type === "rider" && (candidate.available_seats || 0) < 1) {
-        continue;
-      }
-      if (myCommute.commute_type === "rider" && (myCommute.available_seats || 0) < 1) {
+      const riderCommute = myCommute.commute_type === "rider" ? myCommute : candidate;
+      const seekerCommute = myCommute.commute_type === "seeker" ? myCommute : candidate;
+
+      if ((riderCommute.available_seats || 0) < (seekerCommute.available_seats || 1)) {
         continue;
       }
 
-      const sharedDays = (myCommute.days || []).filter((d: string) => (candidate.days || []).includes(d));
+      // Enforce verified-only preference if specified by either commuter
+      const myVerified = Boolean(auth.profile.phone_verified || auth.profile.identity_verified || auth.profile.is_verified);
+      const candVerified = Boolean(candProfile.phone_verified || candProfile.identity_verified || candProfile.is_verified);
+      if (myCommute.verified_only && !candVerified) continue;
+      if (candidate.verified_only && !myVerified) continue;
+
+      // Enforce gender preference if specified by either commuter
+      const myGender = String(auth.profile.gender || "").toLowerCase();
+      const candGender = String(candProfile.gender || "").toLowerCase();
+      const myPref = String(myCommute.gender_preference || "any").toLowerCase();
+      const candPref = String(candidate.gender_preference || "any").toLowerCase();
+      if (myPref === "female_only" && candGender && candGender !== "female") continue;
+      if (candPref === "female_only" && myGender && myGender !== "female") continue;
+      if (myPref === "same_gender" && myGender && candGender && myGender !== candGender) continue;
+      if (candPref === "same_gender" && myGender && candGender && myGender !== candGender) continue;
+
+      // Enforce occupation background preference if specified by either commuter
+      const myOcc = String(auth.profile.occupation_type || "").toLowerCase();
+      const candOcc = String(candProfile.occupation_type || "").toLowerCase();
+      const myOccPref = String(myCommute.occupation_preference || "any").toLowerCase();
+      const candOccPref = String(candidate.occupation_preference || "any").toLowerCase();
+      if (myOccPref !== "any" && candOcc && !candOcc.includes(myOccPref)) continue;
+      if (candOccPref !== "any" && myOcc && !myOcc.includes(candOccPref)) continue;
+
+      const sharedDays = (myCommute.days || myCommute.days_of_week || []).filter((d: string) =>
+        (candidate.days || candidate.days_of_week || []).includes(d)
+      );
       if (sharedDays.length === 0) continue;
 
       const myMinutes = parseTimeToMinutes(myCommute.departure_time);
@@ -153,8 +181,15 @@ serve(async (req) => {
       const maxFlex = Math.max(myCommute.flexibility_minutes || 15, candidate.flexibility_minutes || 15);
       if (timeDiff > maxFlex) continue;
 
-      const riderCommute = myCommute.commute_type === "rider" ? myCommute : candidate;
-      const seekerCommute = myCommute.commute_type === "seeker" ? myCommute : candidate;
+      // Optional evening return trip compatibility
+      let returnTimeDiff: number | null = null;
+      let returnTimeMatch = false;
+      if (myCommute.return_time && candidate.return_time) {
+        const myRetMin = parseTimeToMinutes(myCommute.return_time);
+        const candRetMin = parseTimeToMinutes(candidate.return_time);
+        returnTimeDiff = Math.abs(myRetMin - candRetMin);
+        returnTimeMatch = returnTimeDiff <= maxFlex;
+      }
 
       const riderRouteLen = (riderCommute.route_points || []).length;
       const riderPoints = [
@@ -229,9 +264,29 @@ serve(async (req) => {
       }
 
       const distScore = Math.max(0, 100 - (minPickupDist + minDropDist) * 12);
-      const timeScore = Math.max(0, 100 - (timeDiff / maxFlex) * 30);
-      const daysScore = (sharedDays.length / (myCommute.days || []).length) * 100;
-      const overallScore = Math.min(99, Math.round(distScore * 0.45 + timeScore * 0.35 + daysScore * 0.20));
+      const morningTimeScore = Math.max(0, 100 - (timeDiff / maxFlex) * 30);
+      const timeScore =
+        returnTimeDiff !== null
+          ? Math.round(morningTimeScore * 0.7 + Math.max(0, 100 - (returnTimeDiff / Math.max(maxFlex, 15)) * 30) * 0.3)
+          : morningTimeScore;
+      const myDaysCount = (myCommute.days || myCommute.days_of_week || []).length || 1;
+      const daysScore = (sharedDays.length / myDaysCount) * 100;
+
+      // Cost / budget alignment score (both Rider ask & Seeker budget)
+      const riderPrice = riderCommute.contribution_type === "free" ? 0 : Number(riderCommute.contribution_amount || 0);
+      const seekerBudget = seekerCommute.contribution_type === "free" ? 0 : Number(seekerCommute.contribution_amount || 0);
+      let costScore = 100;
+      if (riderPrice > 0 && seekerBudget > 0 && riderPrice > seekerBudget) {
+        const overRatio = (riderPrice - seekerBudget) / Math.max(seekerBudget, 1);
+        costScore = Math.max(40, Math.round(100 - overRatio * 45));
+      } else if (riderPrice > 0 && seekerCommute.contribution_type === "free") {
+        costScore = 55;
+      }
+
+      const overallScore = Math.min(
+        99,
+        Math.round(distScore * 0.40 + timeScore * 0.30 + daysScore * 0.15 + costScore * 0.15)
+      );
       const favNote = matchedByFavPickup || matchedByFavDrop ? " using your saved favourite pickup/drop areas" : "";
 
       matches.push({
@@ -261,9 +316,12 @@ serve(async (req) => {
           dropPointName: bestDropPoint?.name || candidate.destination_location,
           matchedByFavoriteLocation: matchedByFavPickup || matchedByFavDrop,
           timeDeltaMinutes: timeDiff,
+          returnTimeMatch,
+          returnTimeDiffMinutes: returnTimeDiff,
           sharedDaysCount: sharedDays.length,
         },
-        explanation: `Matched because your journey overlaps the Rider's route${favNote}.`,
+        return_time: candidate.return_time || null,
+        explanation: `Matched because your journey overlaps the Rider's route${favNote}${returnTimeMatch ? " (morning + evening return match)" : ""}.`,
         profile: candProfile,
         vehicle: candVehicle,
       });

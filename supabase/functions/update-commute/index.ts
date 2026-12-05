@@ -100,7 +100,12 @@ serve(async (req) => {
         }
       }
     } else {
-      validatedSeats = 1;
+      if (!Number.isInteger(validatedSeats) || validatedSeats < 1 || validatedSeats > 4) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Seats needed must be between 1 and 4." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
     }
 
     const updateFields: Record<string, any> = {
@@ -114,7 +119,9 @@ serve(async (req) => {
       departure_time: mainCommute.departure_time,
       flexibility_minutes: mainCommute.flexibility_minutes ?? 15,
       return_time: mainCommute.return_time || null,
+      verified_only: Boolean(mainCommute.verified_only),
       gender_preference: mainCommute.gender_preference || "any",
+      occupation_preference: mainCommute.occupation_preference || "any",
       max_pickup_km: mainCommute.max_pickup_km ?? 2.5,
       max_drop_km: mainCommute.max_drop_km ?? 2.5,
       contribution_type: contributionType,
@@ -132,31 +139,55 @@ serve(async (req) => {
     if (updateErr) throw updateErr;
 
     // Replace route_points
-    await supabaseAdmin.from("route_points").delete().eq("commute_id", commuteId);
+    const { error: delRpErr } = await supabaseAdmin.from("route_points").delete().eq("commute_id", commuteId);
+    if (delRpErr) throw delRpErr;
+
     if (Array.isArray(route_points) && route_points.length > 0) {
       const formattedPoints = route_points.map((pt: any, idx: number) => ({
         commute_id: commuteId,
         name: pt.name,
         sequence_order: idx + 1,
-        latitude: pt.latitude || pt.lat || 0,
-        longitude: pt.longitude || pt.lng || 0,
+        latitude: Number(pt.latitude ?? pt.lat ?? 0),
+        longitude: Number(pt.longitude ?? pt.lng ?? 0),
       }));
-      await supabaseAdmin.from("route_points").insert(formattedPoints);
+      const { error: insRpErr } = await supabaseAdmin.from("route_points").insert(formattedPoints);
+      if (insRpErr) throw insRpErr;
     }
 
     // Replace preferred_route_points
-    await supabaseAdmin.from("preferred_route_points").delete().eq("commute_id", commuteId);
+    const { error: delPrefErr } = await supabaseAdmin
+      .from("preferred_route_points")
+      .delete()
+      .eq("commute_id", commuteId);
+    if (delPrefErr) throw delPrefErr;
+
     if (Array.isArray(preferred_route_points) && preferred_route_points.length > 0) {
       const formattedPreferred = preferred_route_points.map((pt: any, idx: number) => ({
         commute_id: commuteId,
         name: pt.name,
         address: pt.address || null,
-        latitude: pt.latitude || pt.lat || 0,
-        longitude: pt.longitude || pt.lng || 0,
-        point_type: pt.point_type || "pickup",
+        latitude: Number(pt.latitude ?? pt.lat ?? 0),
+        longitude: Number(pt.longitude ?? pt.lng ?? 0),
+        point_type: String(pt.point_type || "pickup").toLowerCase() === "drop" ? "drop" : "pickup",
         sequence_order: idx + 1,
       }));
-      await supabaseAdmin.from("preferred_route_points").insert(formattedPreferred);
+      const { error: insPrefErr } = await supabaseAdmin
+        .from("preferred_route_points")
+        .insert(formattedPreferred);
+
+      if (insPrefErr) {
+        const minimalPreferred = preferred_route_points.map((pt: any) => ({
+          commute_id: commuteId,
+          name: pt.name,
+          latitude: Number(pt.latitude ?? pt.lat ?? 0),
+          longitude: Number(pt.longitude ?? pt.lng ?? 0),
+          point_type: String(pt.point_type || "pickup").toLowerCase() === "drop" ? "drop" : "pickup",
+        }));
+        const { error: retryPrefErr } = await supabaseAdmin
+          .from("preferred_route_points")
+          .insert(minimalPreferred);
+        if (retryPrefErr) throw retryPrefErr;
+      }
     }
 
     const { data: fullCommute } = await supabaseAdmin
